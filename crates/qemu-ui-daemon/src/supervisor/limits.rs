@@ -2,7 +2,7 @@
 //!
 //! * Disk IO: the throttle group the compiler adds; changed live with
 //!   `qom-set` on `/objects/qui-throttle0`.
-//! * CPU and memory: a named job object on Windows (never kill-on-close),
+//! * CPU and memory: a job object on Windows (never kill-on-close),
 //!   a cgroup v2 group through the privileged helper on Linux. Neither is
 //!   required: without them the limits are saved but not enforced, and the
 //!   start event and API say so.
@@ -41,8 +41,36 @@ fn win_limits(l: &ResourceLimits) -> qemu_ui_winsec::JobLimits {
     }
 }
 
+/// Room left above QEMU's current commit charge for thread stacks, TCG
+/// buffers and device state. A job memory limit is a commit limit: once QEMU
+/// can't commit memory, its next new thread dies with STATUS_STACK_OVERFLOW
+/// (#154), so a limit must never be set at or below what it already uses.
+const JOB_HEADROOM_MIB: u64 = 128;
+
+/// The lowest job memory limit QEMU process `pid` survives right now, in MiB.
+fn job_memory_floor_mib(pid: u32) -> std::io::Result<u64> {
+    let used = qemu_ui_winsec::process_commit_bytes(pid)?;
+    Ok(used.div_ceil(1 << 20) + JOB_HEADROOM_MIB)
+}
+
+/// Refuse a memory limit QEMU would not survive.
+fn check_job_memory(pid: u32, l: &ResourceLimits) -> Result<(), String> {
+    let Some(m) = l.memory_max_mib else {
+        return Ok(());
+    };
+    let floor = job_memory_floor_mib(pid).map_err(|e| e.to_string())?;
+    if m < floor {
+        return Err(format!(
+            "QEMU already uses {} MiB, so a {m} MiB memory limit would crash the VM;              use at least {floor} MiB, or set it while the VM is stopped",
+            floor - JOB_HEADROOM_MIB
+        ));
+    }
+    Ok(())
+}
+
 /// Create (or re-limit) the VM's job.
 fn set_job(vm_id: &str, pid: u32, l: &ResourceLimits) -> std::io::Result<()> {
+    check_job_memory(pid, l).map_err(std::io::Error::other)?;
     let mut jobs = JOBS.lock().unwrap();
     if let Some(j) = jobs.get(vm_id) {
         return j.set_limits(win_limits(l));
@@ -197,6 +225,16 @@ impl Supervisor {
                 live.limits.cpu_weight,
                 live.limits.memory_max_mib,
             );
+        if cpu_mem_changed && cfg!(windows) && new.memory_max_mib != live.limits.memory_max_mib {
+            check_job_memory(run.pid, &new).map_err(|m| {
+                OpError::Invalid(vec![Diagnostic {
+                    severity: qemu_ui_core::compile::Severity::Error,
+                    field: "limits.memory_max_mib".into(),
+                    rule: "limits.memory-below-use".into(),
+                    message: m,
+                }])
+            })?;
+        }
         if cpu_mem_changed {
             let r: Result<(), String> = if cfg!(windows) {
                 set_job(id, run.pid, &new).map_err(|e| e.to_string())
@@ -320,19 +358,7 @@ mod real {
             let out = tokio::time::timeout(Duration::from_secs(180), scenario).await;
             let _ = sv.force_stop(&id).await;
             out.expect("timed out").unwrap();
-            // Cleanup only: under a lowered memory limit QEMU may die on its
-            // own (seen on Windows CI as a stack-overflow exit) before the
-            // force stop lands, leaving the VM Crashed rather than Stopped. That
-            // crash is a product bug tracked in #154; this only keeps cleanup
-            // from masking the scenario result.
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-            while !matches!(
-                sv.detail(&id).ok().unwrap().summary.state,
-                VmState::Stopped | VmState::Crashed
-            ) {
-                assert!(tokio::time::Instant::now() < deadline, "VM never exited");
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+            wait_state(&sv, &id, VmState::Stopped).await;
         });
         drop(rt);
         let _ = std::fs::remove_dir_all(&data);
@@ -346,6 +372,48 @@ mod real {
             .ok_or("no job for the VM")?
             .limits()
             .map_err(|e| e.to_string())
+    }
+
+    /// Windows: `--restricted-qemu` starts QEMU with a restricted token; the
+    /// VM runs, answers QMP and stops normally (M6-06).
+    #[cfg(windows)]
+    #[test]
+    fn restricted_qemu_runs_a_vm() {
+        let (Some(qemu), Some(img)) = (find("qemu-system-x86_64"), find("qemu-img")) else {
+            eprintln!("skipping: QEMU not found");
+            return;
+        };
+        let data = short_data_dir("rtok");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let caps = host_caps(&qemu, &img).await;
+            let sv = make(&data, &caps).await;
+            sv.restricted_qemu
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            let id = small_vm(&sv, &caps, "restricted").await;
+            let scenario = async {
+                let s = sv.start(&id).await.map_err(|e| format!("{e:?}"))?;
+                if s.state != VmState::Running {
+                    return Err(format!("state {:?}", s.state));
+                }
+                let st = sv
+                    .live_qmp(&id)
+                    .ok_or("no qmp")?
+                    .execute("query-status", None)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if st["running"] != true {
+                    return Err(format!("query-status {st}"));
+                }
+                Ok(())
+            };
+            let out = tokio::time::timeout(Duration::from_secs(180), scenario).await;
+            let _ = sv.force_stop(&id).await;
+            out.expect("timed out").unwrap();
+            wait_state(&sv, &id, VmState::Stopped).await;
+        });
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// Windows: CPU/memory limits put QEMU in a job; the VM keeps running.
@@ -377,36 +445,45 @@ mod real {
                 if got.memory_bytes != Some(2048 << 20) || got.cpu_rate.is_none() {
                     return Err(format!("job limits {got:?}"));
                 }
-                let lower = ResourceLimits {
-                    memory_max_mib: Some(1024),
+                // Below what QEMU already commits: refused, job unchanged (#154).
+                let floor = job_memory_floor_mib(sv.active_run(&id).ok_or("no run")?.pid)
+                    .map_err(|e| e.to_string())?;
+                let too_low = ResourceLimits {
+                    memory_max_mib: Some(floor - JOB_HEADROOM_MIB),
                     ..l.clone()
                 };
+                match sv.set_limits(&id, too_low).await {
+                    Err(OpError::Invalid(d)) if d[0].message.contains("would crash") => {}
+                    other => return Err(format!("too-low limit not refused: {other:?}")),
+                }
+                if job_limits_of(&id)?.memory_bytes != Some(2048 << 20) {
+                    return Err("refused change altered the job".into());
+                }
+                // At the floor: applied live, and QEMU keeps running.
+                let lower = ResourceLimits {
+                    memory_max_mib: Some(floor.max(2048 - 512)),
+                    ..l.clone()
+                };
+                let want = lower.memory_max_mib.unwrap();
                 let c = sv
                     .set_limits(&id, lower)
                     .await
                     .map_err(|e| format!("{e:?}"))?;
                 let got = job_limits_of(&id)?;
-                if !c.live || got.memory_bytes != Some(1024 << 20) {
+                if !c.live || got.memory_bytes != Some(want << 20) {
                     return Err(format!("live update: {} {got:?}", c.message));
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let st = sv.detail(&id).map_err(|e| format!("{e:?}"))?.summary.state;
+                if st != VmState::Running {
+                    return Err(format!("VM is {st:?} after lowering its limit"));
                 }
                 Ok(())
             };
             let out = tokio::time::timeout(Duration::from_secs(180), scenario).await;
             let _ = sv.force_stop(&id).await;
             out.expect("timed out").unwrap();
-            // Cleanup only: under a lowered memory limit QEMU may die on its
-            // own (seen on Windows CI as a stack-overflow exit) before the
-            // force stop lands, leaving the VM Crashed rather than Stopped. That
-            // crash is a product bug tracked in #154; this only keeps cleanup
-            // from masking the scenario result.
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-            while !matches!(
-                sv.detail(&id).ok().unwrap().summary.state,
-                VmState::Stopped | VmState::Crashed
-            ) {
-                assert!(tokio::time::Instant::now() < deadline, "VM never exited");
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+            wait_state(&sv, &id, VmState::Stopped).await;
         });
         drop(rt);
         let _ = std::fs::remove_dir_all(&data);

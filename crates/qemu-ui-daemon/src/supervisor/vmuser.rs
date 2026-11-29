@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Child;
 use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Context, Result};
@@ -73,10 +72,13 @@ impl Supervisor {
         args: &[String],
         run_dir: &Path,
         log: &Path,
-    ) -> Result<(Option<Child>, ProcId)> {
+    ) -> Result<(Option<procs::QemuChild>, ProcId)> {
         let helper = self.helper();
         if !helper.vm_users_enabled().await {
-            let (child, p) = procs::spawn_detached(program, args, log)?;
+            let restricted = self
+                .restricted_qemu
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let (child, p) = procs::spawn_qemu(program, args, log, restricted)?;
             return Ok((Some(child), p));
         }
         let grants = self.image_grants(id, spec).await;

@@ -133,6 +133,74 @@ pub fn spawn_detached(program: &str, args: &[String], log: &Path) -> Result<(Chi
     Ok((child, ProcId { pid, start_time }))
 }
 
+static RESTRICTED_QEMU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The daemon-wide default for starting QEMU with a restricted token
+/// (Windows, M6-06), read when a supervisor is created.
+pub fn set_restricted_qemu(on: bool) {
+    RESTRICTED_QEMU.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Is QEMU started with a restricted token?
+pub fn restricted_qemu() -> bool {
+    RESTRICTED_QEMU.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A QEMU process we started and may reap.
+pub enum QemuChild {
+    Std(Child),
+    Restricted(qemu_ui_winsec::RestrictedChild),
+}
+
+impl QemuChild {
+    /// Wait for exit and describe how it ended.
+    pub fn wait_status(self) -> String {
+        match self {
+            QemuChild::Std(mut c) => c
+                .wait()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|e| e.to_string()),
+            QemuChild::Restricted(c) => match c.wait() {
+                Ok(code) => format!("exit code: {code:#x}"),
+                Err(e) => e.to_string(),
+            },
+        }
+    }
+}
+
+/// Start QEMU detached like [`spawn_detached`], with a restricted token
+/// when `restricted` (Windows only).
+pub fn spawn_qemu(
+    program: &str,
+    args: &[String],
+    log: &Path,
+    restricted: bool,
+) -> Result<(QemuChild, ProcId)> {
+    if !restricted {
+        let (c, id) = spawn_detached(program, args, log)?;
+        return Ok((QemuChild::Std(c), id));
+    }
+    let out = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .with_context(|| format!("opening {}", log.display()))?;
+    let child = match qemu_ui_winsec::spawn_restricted(program, args, &out, true) {
+        Err(e) if e.raw_os_error() == Some(5) => {
+            qemu_ui_winsec::spawn_restricted(program, args, &out, false)
+        }
+        r => r,
+    }
+    .with_context(|| format!("starting {program} with a restricted token"))?;
+    let pid = child.id();
+    let start_time = info(pid).map(|i| i.start_time).unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    });
+    Ok((QemuChild::Restricted(child), ProcId { pid, start_time }))
+}
+
 /// Last `n` non-empty lines of a log file, for error messages.
 pub fn log_tail(path: &Path, n: usize) -> String {
     let Ok(text) = std::fs::read_to_string(path) else {

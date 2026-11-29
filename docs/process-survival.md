@@ -54,6 +54,11 @@ restart.
   directories and ISO folders outside the data directory need the same grant;
   without it the daemon cannot open those images. `--account LocalSystem`
   opts out (not recommended).
+- Restricted QEMU: add `--restricted-qemu` to the service's command line
+  (or set `QEMU_UI_RESTRICTED_QEMU=1` for it) to start every VM's QEMU with
+  a restricted token: no privileges, Administrators deny-only. It is
+  detached the same way, so the survival rules above are unchanged. See
+  `docs/design/privileged-helper.md` (Windows) for what it changes.
 
 ## Tests
 
