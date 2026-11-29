@@ -25,6 +25,16 @@ before.
   file streams are forwarded only while that viewer holds control; watch-only
   viewers and viewers without control keep receiving the screen. The viewer
   limit, idle timeout and "take control" work as they do for noVNC.
+- **guacd is a generic proxy.** Like any guacd, its loopback port accepts
+  connections from every local user of the machine, and it will connect
+  wherever a client tells it to. qemu-ui therefore never relies on guacd for
+  access control: every target it hands guacd needs a password. QEMU's VNC
+  on loopback TCP (Windows) and its SPICE server use per-run passwords. On
+  Linux, where QEMU's VNC is a passwordless unix socket, the daemon puts a
+  one-shot loopback VNC endpoint in front of it that demands VNC
+  authentication with a fresh one-time password, known only to that guacd
+  session, before it opens the socket. Treat a multi-user host as you would
+  for any loopback service.
 
 ## Choosing an engine
 

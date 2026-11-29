@@ -687,28 +687,45 @@ fn target_of(sv: &Supervisor, vm: &str, flavor: Flavor) -> Result<Upstream, Stri
     }
 }
 
-/// Accept one loopback connection (from guacd) and pipe it to `path`.
-async fn bridge_unix(path: String) -> std::io::Result<u16> {
+/// A one-shot loopback VNC endpoint in front of QEMU's unix-socket VNC
+/// (Linux), for guacd, which speaks VNC over TCP only.
+///
+/// QEMU's unix socket has no password; only file permissions protect it.
+/// A loopback port is open to every local user, and guacd itself is a
+/// generic proxy any local user can drive, so the bridge acts as a VNC
+/// server first: it demands VNC authentication with a fresh one-time
+/// password (given only to our guacd session) and only after that opens
+/// QEMU's socket. A connection that fails authentication is closed and the
+/// bridge keeps waiting until its 30 s window ends.
+async fn bridge_unix(path: String) -> std::io::Result<(u16, String)> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
+    let password: String = (0..8)
+        .map(|_| char::from(b'a' + rand::random::<u8>() % 26))
+        .collect();
+    let pw = password.clone();
     tokio::spawn(async move {
-        // Only a connection from our own user (guacd) is bridged: the VNC
-        // socket has no password, just file permissions.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let tcp = loop {
-            let Ok(Ok((tcp, peer))) = tokio::time::timeout_at(deadline, listener.accept()).await
+            let Ok(Ok((mut tcp, peer))) =
+                tokio::time::timeout_at(deadline, listener.accept()).await
             else {
                 return;
             };
-            if peer_is_us(peer, port) {
-                break tcp;
+            match tokio::time::timeout(Duration::from_secs(10), rfb_authenticate(&mut tcp, &pw))
+                .await
+            {
+                Ok(Ok(())) => break tcp,
+                _ => tracing::warn!(%peer, "refused a VNC bridge connection without the password"),
             }
-            tracing::warn!(%peer, "refused a VNC bridge connection from another user");
         };
         drop(listener);
-        let Ok(unix) = qemu_ui_qmp::transport::connect_unix(Path::new(&path)).await else {
+        let Ok(mut unix) = qemu_ui_qmp::transport::connect_unix(Path::new(&path)).await else {
             return;
         };
+        if rfb_open_upstream(&mut unix).await.is_err() {
+            return;
+        }
         let _ = tcp.set_nodelay(true);
         let (mut tr, mut tw) = tokio::io::split(tcp);
         let (mut ur, mut uw) = tokio::io::split(unix);
@@ -717,47 +734,88 @@ async fn bridge_unix(path: String) -> std::io::Result<u16> {
             _ = tokio::io::copy(&mut ur, &mut tw) => {},
         }
     });
-    Ok(port)
+    Ok((port, password))
 }
 
-/// Whether the loopback connection from `peer` to our `port` belongs to
-/// this process's user. Linux reads the owner from `/proc/net/tcp`;
-/// elsewhere guacd reaches QEMU over password-protected TCP, not this bridge.
-fn peer_is_us(peer: std::net::SocketAddr, port: u16) -> bool {
-    if !cfg!(target_os = "linux") {
-        return true;
+/// Server side of RFB 3.8 up to SecurityResult, offering only VNC
+/// authentication with `password`. The client's ClientInit then goes to
+/// QEMU unchanged.
+pub(crate) async fn rfb_authenticate<S>(s: &mut S, password: &str) -> std::io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use std::io::{Error, ErrorKind};
+    s.write_all(b"RFB 003.008\n").await?;
+    let mut version = [0u8; 12];
+    s.read_exact(&mut version).await?;
+    if &version[..8] != b"RFB 003." {
+        return Err(Error::new(ErrorKind::InvalidData, "not an RFB client"));
     }
-    let (Ok(tcp), Ok(status)) = (
-        std::fs::read_to_string("/proc/net/tcp"),
-        std::fs::read_to_string("/proc/self/status"),
-    ) else {
-        return false;
-    };
-    let me = status
-        .lines()
-        .find_map(|l| l.strip_prefix("Uid:"))
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|u| u.parse::<u32>().ok());
-    me.is_some_and(|me| socket_owner(&tcp, peer, port) == Some(me))
+    s.write_all(&[1, 2]).await?; // one security type: VNC authentication
+    let mut choice = [0u8; 1];
+    s.read_exact(&mut choice).await?;
+    if choice[0] != 2 {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "VNC authentication required",
+        ));
+    }
+    let challenge: [u8; 16] = std::array::from_fn(|_| rand::random::<u8>());
+    s.write_all(&challenge).await?;
+    let mut response = [0u8; 16];
+    s.read_exact(&mut response).await?;
+    let expected = crate::recording::vnc_auth_response(password, &challenge);
+    // Constant-time compare.
+    let same = response
+        .iter()
+        .zip(expected)
+        .fold(0u8, |d, (a, b)| d | (a ^ b))
+        == 0;
+    if !same {
+        let reason = b"authentication failed";
+        let mut msg = vec![0, 0, 0, 1];
+        msg.extend((reason.len() as u32).to_be_bytes());
+        msg.extend(reason);
+        let _ = s.write_all(&msg).await;
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "wrong VNC password",
+        ));
+    }
+    s.write_all(&[0, 0, 0, 0]).await
 }
 
-/// The uid owning the IPv4 socket `peer` → `127.0.0.1:port` in a
-/// `/proc/net/tcp` listing.
-pub fn socket_owner(table: &str, peer: std::net::SocketAddr, port: u16) -> Option<u32> {
-    let std::net::SocketAddr::V4(p) = peer else {
-        return None;
-    };
-    let hex = |ip: std::net::Ipv4Addr, port: u16| {
-        format!("{:08X}:{port:04X}", u32::from_le_bytes(ip.octets()))
-    };
-    let local = hex(*p.ip(), p.port());
-    let remote = hex(std::net::Ipv4Addr::LOCALHOST, port);
-    table.lines().skip(1).find_map(|l| {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        (f.len() > 7 && f[1] == local && f[2] == remote)
-            .then(|| f[7].parse().ok())
-            .flatten()
-    })
+/// Client side of RFB 3.8 to QEMU's unix socket, up to SecurityResult
+/// (security type None), so the authenticated client can continue with
+/// ClientInit as if it had talked to QEMU directly.
+async fn rfb_open_upstream<S>(s: &mut S) -> std::io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + ?Sized,
+{
+    use std::io::{Error, ErrorKind};
+    let mut version = [0u8; 12];
+    s.read_exact(&mut version).await?;
+    s.write_all(b"RFB 003.008\n").await?;
+    let mut n = [0u8; 1];
+    s.read_exact(&mut n).await?;
+    let mut types = vec![0u8; n[0] as usize];
+    s.read_exact(&mut types).await?;
+    if !types.contains(&1) {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "QEMU's VNC socket wants authentication",
+        ));
+    }
+    s.write_all(&[1]).await?;
+    let mut result = [0u8; 4];
+    s.read_exact(&mut result).await?;
+    if result != [0, 0, 0, 0] {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "QEMU refused the VNC session",
+        ));
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------ WebSocket
@@ -787,9 +845,9 @@ async fn guac_ws(
         let target = match upstream {
             Upstream::Tcp(t) => t,
             Upstream::Unix(path) => match bridge_unix(path).await {
-                Ok(port) => Target {
+                Ok((port, password)) => Target {
                     port,
-                    password: None,
+                    password: Some(password),
                 },
                 Err(e) => {
                     return crate::consoles::close_with(socket, &format!("VNC unavailable: {e}"))
@@ -1192,17 +1250,126 @@ mod tests {
         );
     }
 
+    /// A client of the bridge: RFB 3.8 with VNC authentication (`Some`) or
+    /// asking for no authentication (`None`). Returns the SecurityResult.
+    async fn bridge_client<S>(s: &mut S, password: Option<&str>) -> std::io::Result<u32>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let mut v = [0u8; 12];
+        s.read_exact(&mut v).await?;
+        s.write_all(
+            b"RFB 003.008
+",
+        )
+        .await?;
+        let mut n = [0u8; 1];
+        s.read_exact(&mut n).await?;
+        let mut types = vec![0u8; n[0] as usize];
+        s.read_exact(&mut types).await?;
+        assert_eq!(types, [2], "only VNC authentication is offered");
+        let Some(pw) = password else {
+            s.write_all(&[1]).await?;
+            let mut r = [0u8; 4];
+            s.read_exact(&mut r).await?;
+            return Ok(u32::from_be_bytes(r));
+        };
+        s.write_all(&[2]).await?;
+        let mut challenge = [0u8; 16];
+        s.read_exact(&mut challenge).await?;
+        s.write_all(&crate::recording::vnc_auth_response(pw, &challenge))
+            .await?;
+        let mut r = [0u8; 4];
+        s.read_exact(&mut r).await?;
+        Ok(u32::from_be_bytes(r))
+    }
+
     #[test]
-    fn bridge_peer_owner_from_proc_net_tcp() {
-        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 0100007F:D431 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1
-   1: 0100007F:1F90 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1001        0 12346 1
-";
-        let peer: std::net::SocketAddr = "127.0.0.1:54321".parse().unwrap();
-        assert_eq!(socket_owner(table, peer, 8080), Some(1000));
-        assert_eq!(socket_owner(table, peer, 8081), None);
-        let v6: std::net::SocketAddr = "[::1]:54321".parse().unwrap();
-        assert_eq!(socket_owner(table, v6, 8080), None);
+    fn the_vnc_bridge_demands_its_one_time_password() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            for (given, ok) in [
+                (Some("secretpw"), true),
+                (Some("wrongpw1"), false),
+                (None, false),
+            ] {
+                let (mut server, mut client) = tokio::io::duplex(4096);
+                let srv =
+                    tokio::spawn(async move { rfb_authenticate(&mut server, "secretpw").await });
+                let res = bridge_client(&mut client, given).await;
+                let srv = srv.await.unwrap();
+                assert_eq!(srv.is_ok(), ok, "{given:?}");
+                if ok {
+                    assert_eq!(res.unwrap(), 0);
+                } else if given.is_some() {
+                    assert_eq!(res.unwrap(), 1, "SecurityResult failed");
+                }
+            }
+        });
+    }
+
+    /// A real bridge: a connection without the password never reaches the
+    /// socket behind it; one with the password gets QEMU's side.
+    #[cfg(unix)]
+    #[test]
+    fn bridge_without_the_password_is_refused() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let dir = std::env::temp_dir().join(format!("qui-bridge-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let sock = dir.join("vnc.sock");
+            let _ = std::fs::remove_file(&sock);
+            // A fake QEMU: RFB 3.8, security None, then a marker byte.
+            let l = tokio::net::UnixListener::bind(&sock).unwrap();
+            let reached = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let r2 = reached.clone();
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = l.accept().await {
+                    r2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let _ = s
+                        .write_all(
+                            b"RFB 003.008
+",
+                        )
+                        .await;
+                    let mut v = [0u8; 12];
+                    let _ = s.read_exact(&mut v).await;
+                    let _ = s.write_all(&[1, 1]).await;
+                    let mut c = [0u8; 1];
+                    let _ = s.read_exact(&mut c).await;
+                    let _ = s.write_all(&[0, 0, 0, 0, 0x42]).await;
+                }
+            });
+            let (port, pw) = bridge_unix(sock.display().to_string()).await.unwrap();
+
+            let mut bad = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            assert_eq!(
+                bridge_client(&mut bad, None).await.ok(),
+                None,
+                "no-auth must not succeed"
+            );
+            let mut wrong = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            assert_eq!(
+                bridge_client(&mut wrong, Some("nopenope")).await.unwrap(),
+                1
+            );
+            assert_eq!(
+                reached.load(std::sync::atomic::Ordering::SeqCst),
+                0,
+                "QEMU untouched"
+            );
+
+            let mut good = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            assert_eq!(bridge_client(&mut good, Some(&pw)).await.unwrap(), 0);
+            let mut marker = [0u8; 1];
+            tokio::time::timeout(Duration::from_secs(5), good.read_exact(&mut marker))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(marker, [0x42]);
+            assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     #[test]
