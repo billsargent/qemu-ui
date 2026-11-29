@@ -389,7 +389,7 @@ impl Host for HostOps {
         Ok(std::fs::canonicalize(p)?)
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn acl(&self, args: &[&str], p: &Path, kind: Kind, owner: u32) -> Result<()> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         use std::os::unix::io::AsRawFd;
@@ -408,6 +408,14 @@ impl Host for HostOps {
         };
         if !is_kind || m.uid() != owner {
             bail!("'{}' changed while access was being granted", p.display());
+        }
+        // A second hard link means the same inode is reachable elsewhere
+        // (e.g. another VM's image): granting on it would grant there too.
+        if kind == Kind::File && m.nlink() != 1 {
+            bail!(
+                "'{}' has several hard links; access is granted only on single-link files",
+                p.display()
+            );
         }
         // The fd's /proc link resolves to the opened object itself, not to
         // whatever the path names now. setfacl follows symlink arguments by
@@ -430,7 +438,7 @@ impl Host for HostOps {
         Ok(())
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     fn acl(&self, _args: &[&str], _p: &Path, _kind: Kind, _owner: u32) -> Result<()> {
         bail!("per-VM users are Linux-only")
     }
@@ -485,7 +493,7 @@ impl Host for HostOps {
         Ok(())
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn spawn(&self, plan: &Plan, daemon_uid: u32) -> Result<u32> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         use std::os::unix::process::CommandExt;
@@ -524,31 +532,17 @@ impl Host for HostOps {
         Ok(pid)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     fn spawn(&self, _plan: &Plan, _daemon_uid: u32) -> Result<u32> {
         bail!("per-VM users are Linux-only")
     }
 }
 
-/// `O_PATH` (the same on every Linux architecture qemu-ui builds for).
-#[cfg(unix)]
-const O_PATH: i32 = 0o10000000;
-
-/// `O_NOFOLLOW` (generic Linux value; 32-bit Arm and PowerPC differ).
-#[cfg(unix)]
-#[cfg(any(
-    target_arch = "arm",
-    target_arch = "powerpc",
-    target_arch = "powerpc64"
-))]
-const O_NOFOLLOW: i32 = 0o100000;
-#[cfg(unix)]
-#[cfg(not(any(
-    target_arch = "arm",
-    target_arch = "powerpc",
-    target_arch = "powerpc64"
-)))]
-const O_NOFOLLOW: i32 = 0o400000;
+/// Open flags from libc: their values differ between architectures.
+#[cfg(target_os = "linux")]
+const O_PATH: i32 = libc::O_PATH;
+#[cfg(target_os = "linux")]
+const O_NOFOLLOW: i32 = libc::O_NOFOLLOW;
 
 #[cfg(test)]
 mod tests {

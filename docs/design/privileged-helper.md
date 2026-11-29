@@ -220,7 +220,8 @@ grants }` instead of starting QEMU itself:
   opens it with `O_PATH | O_NOFOLLOW`, re-checks type and owner on the
   handle, and runs `setfacl` on `/proc/<helper>/fd/<n>`, so a path the
   daemon swaps for a symlink after the checks is refused rather than
-  followed. Grants are never recursive: existing files in the VM's
+  followed. Files with more than one hard link are refused, so a grant
+  cannot reach the same inode under another name. Grants are never recursive: existing files in the VM's
   directory (NVRAM) are granted one by one, new ones inherit the defaults.
 - Checks: both directories end in the VM id and belong to the daemon user;
   every path is absolute and canonical (no symlink, no `..`); grants are
