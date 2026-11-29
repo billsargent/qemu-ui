@@ -152,6 +152,57 @@ impl HelperClient {
         }
     }
 
+    /// Whether the helper runs VMs as their own users (M6-05). `false`
+    /// when no helper is installed or it cannot be reached.
+    pub async fn vm_users_enabled(&self) -> bool {
+        if !cfg!(target_os = "linux") || !self.present() {
+            return false;
+        }
+        matches!(
+            self.call(Request::IsolationStatus).await,
+            Ok(Response::Isolation { vm_users: true, .. })
+        )
+    }
+
+    /// Start a VM's QEMU as the VM's own user; returns its pid.
+    pub async fn spawn_vm(&self, req: Request) -> Result<u32> {
+        match self.call(req).await? {
+            Response::VmSpawned { pid, .. } => Ok(pid),
+            other => bail!("unexpected helper reply: {other:?}"),
+        }
+    }
+
+    pub async fn signal_vm(&self, vm_id: &str, pid: u32, force: bool) -> Result<()> {
+        match self
+            .call(Request::SignalVm {
+                vm_id: vm_id.into(),
+                pid,
+                force,
+            })
+            .await?
+        {
+            Response::VmSignalled => Ok(()),
+            other => bail!("unexpected helper reply: {other:?}"),
+        }
+    }
+
+    pub async fn release_vm(
+        &self,
+        vm_id: &str,
+        grants: Vec<qemu_ui_core::helper::FileGrant>,
+    ) -> Result<()> {
+        match self
+            .call(Request::ReleaseVm {
+                vm_id: vm_id.into(),
+                grants,
+            })
+            .await?
+        {
+            Response::VmReleased => Ok(()),
+            other => bail!("unexpected helper reply: {other:?}"),
+        }
+    }
+
     pub async fn unexport(&self, export_id: &str) -> Result<()> {
         match self
             .call(Request::Unexport {

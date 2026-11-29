@@ -206,7 +206,7 @@ impl Supervisor {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         if procs::alive(proc_id) {
-            procs::terminate(proc_id, true);
+            self.kill_qemu(id, proc_id, true).await;
         }
         // `finish` runs on the monitor task; wait for it to settle.
         for _ in 0..40 {

@@ -1,9 +1,14 @@
 # AppArmor profile template for QEMU processes started by qemu-ui (M6-05).
 #
-# Not loaded automatically. To use it:
+# To use it:
 #   1. Adjust the paths below to your data dir, run dir, pools and firmware.
-#   2. sudo cp qemu-ui-vm /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/qemu-ui-vm
-#   3. Restart your VMs.
+#   2. sudo cp qemu-ui-vm /etc/apparmor.d/
+#   3. Either load it yourself (sudo apparmor_parser -r /etc/apparmor.d/qemu-ui-vm)
+#      or, with per-VM users, set apparmor_profile = "qemu-ui-vm" under
+#      [isolation] in helper.toml: the helper loads it and starts QEMU under it.
+#   4. Restart your VMs.
+# Rules have no `owner` qualifier: with per-VM users the files belong to the
+# daemon user and the VM's access comes from ACLs the helper sets.
 # Start in complain mode (`aa-complain qemu-ui-vm`) and check the logs before
 # enforcing: a missing rule stops a VM from starting.
 
@@ -21,11 +26,11 @@ profile qemu-ui-vm /usr/bin/qemu-system-* flags=(attach_disconnected) {
   /usr/share/seabios/** r,
 
   # qemu-ui data: per-VM state, NVRAM, logs. Adjust to your data dir.
-  owner /var/lib/qemu-ui/vms/** rwk,
+  /var/lib/qemu-ui/vms/** rwk,
   # Storage pools. Add one line per pool path.
-  owner /var/lib/qemu-ui/pools/** rwk,
+  /var/lib/qemu-ui/pools/** rwk,
   # Per-run sockets (QMP, VNC, serial). Adjust to your run dir.
-  owner /run/qemu-ui/** rw,
+  /run/qemu-ui/** rw,
 
   # KVM and virtio acceleration.
   /dev/kvm rw,

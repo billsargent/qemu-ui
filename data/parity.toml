@@ -73,7 +73,7 @@ windows = { status = "impossible", note = "Compensated by job objects with CPU/m
 [[row]]
 id = "per-vm-uid"
 feature = "Per-VM user and cgroup isolation"
-linux = { status = "needs-setup", note = "Per-VM cgroup v2 groups with CPU/memory limits via the helper ([isolation] cgroups = true). Per-VM users are designed but not implemented yet." }
+linux = { status = "needs-setup", note = "Per-VM cgroup v2 groups with CPU/memory limits via the helper ([isolation] cgroups = true). Per-VM users via the helper ([isolation] vm_users = true; needs a system QEMU and setfacl), optionally confined by the AppArmor profile." }
 windows = { status = "degraded", note = "A per-VM job object carries CPU/memory limits; there is no per-VM user." }
 
 [[row]]

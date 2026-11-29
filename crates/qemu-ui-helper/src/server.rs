@@ -19,6 +19,8 @@ pub struct Helper {
     pub taps: Taps,
     /// Per-VM cgroups (M6-05).
     pub cgroups: crate::cgroups::Cgroups,
+    /// Per-VM users (M6-05).
+    pub vm_users: crate::vmusers::VmUsers,
     /// Required in `hello` when set (Windows: no peer credentials).
     pub secret: Option<String>,
     /// Linux: the only uid allowed to connect.
@@ -42,6 +44,7 @@ impl Helper {
         config: HelperConfig,
         exports: Exports,
         taps: Taps,
+        vm_users: crate::vmusers::VmUsers,
         secret: Option<String>,
         allowed_uid: Option<u32>,
         audit_log: PathBuf,
@@ -51,6 +54,7 @@ impl Helper {
             exports,
             taps,
             cgroups: crate::cgroups::Cgroups::new(Box::new(crate::cgroups::HostFs)),
+            vm_users,
             secret,
             allowed_uid,
             audit_log,
@@ -226,8 +230,12 @@ impl Helper {
                         &self.config.isolation,
                         &vm_id,
                         pid,
-                        // The QEMU must belong to the daemon user.
-                        self.allowed_uid.or(peer.uid),
+                        // The QEMU must belong to the daemon user, or to
+                        // this VM's own user when it has one.
+                        self.vm_users
+                            .uid_of(&vm_id)
+                            .or(self.allowed_uid)
+                            .or(peer.uid),
                         &limits,
                     )
                     .map(|cgroup| Response::LimitsApplied { cgroup })
@@ -237,6 +245,52 @@ impl Helper {
                 .cgroups
                 .release(&self.config.isolation, &vm_id)
                 .map(|_| Response::LimitsReleased)
+                .map_err(|e| format!("{e:#}")),
+            Request::IsolationStatus => Ok(Response::Isolation {
+                vm_users: self.config.isolation.vm_users && cfg!(target_os = "linux"),
+                apparmor: self.vm_users.apparmor_active(&self.config.isolation),
+            }),
+            Request::SpawnVm {
+                vm_id,
+                program,
+                args,
+                run_dir,
+                vm_dir,
+                log,
+                grants,
+            } => self
+                .vm_users
+                .spawn(
+                    &self.config.isolation,
+                    self.allowed_uid.or(peer.uid),
+                    &vm_id,
+                    &program,
+                    &args,
+                    &run_dir,
+                    &vm_dir,
+                    &log,
+                    &grants,
+                )
+                .map(|(pid, uid)| Response::VmSpawned {
+                    pid,
+                    start_time: 0,
+                    uid,
+                })
+                .map_err(|e| format!("{e:#}")),
+            Request::SignalVm { vm_id, pid, force } => self
+                .vm_users
+                .signal(&self.config.isolation, &vm_id, pid, force)
+                .map(|_| Response::VmSignalled)
+                .map_err(|e| format!("{e:#}")),
+            Request::ReleaseVm { vm_id, grants } => self
+                .vm_users
+                .release(
+                    &self.config.isolation,
+                    self.allowed_uid.or(peer.uid),
+                    &vm_id,
+                    &grants,
+                )
+                .map(|_| Response::VmReleased)
                 .map_err(|e| format!("{e:#}")),
         };
         let summary = outcome
@@ -293,6 +347,10 @@ mod tests {
             HelperConfig::default(),
             exports,
             taps,
+            crate::vmusers::VmUsers::open(
+                dir.join("vm-users.json"),
+                Box::new(crate::vmusers::HostOps),
+            ),
             secret.map(String::from),
             uid,
             dir.join("audit.log"),

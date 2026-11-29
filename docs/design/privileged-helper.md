@@ -190,21 +190,67 @@ cgroups = true
 - Disk IO limits do not need the helper: QEMU throttle groups enforce them
   on every platform.
 
-### Per-VM users (designed, not yet implemented)
+### Per-VM users
 
-Running each VM's QEMU as its own uid needs the helper to allocate a uid
-from a configured range, chown the VM's run dir and hand the daemon file
-descriptors for the images (so images stay owned by the daemon user), and
-spawn QEMU through `systemd-run --scope --uid=` or an equivalent. That is a
-larger change to how disks are opened; it is tracked as a follow-up.
+Off unless the administrator enables it; needs a system-installed QEMU
+(root-owned, writable only by root) and the `acl` package (`setfacl`):
+
+```toml
+[isolation]
+vm_users = true
+# vm_uid_base = 200000          # first uid of the per-VM range
+# vm_uid_count = 1000           # uids already used by an account are skipped
+# apparmor_profile = "qemu-ui-vm"            # confine QEMU (optional)
+# apparmor_profile_file = "/etc/apparmor.d/qemu-ui-vm"
+```
+
+The daemon asks `isolation_status` before each start. When per-VM users are
+on, it sends `spawn_vm { vm_id, program, args, run_dir, vm_dir, log,
+grants }` instead of starting QEMU itself:
+
+- The helper allocates the VM a uid from the range (recorded in its state
+  directory, so the VM keeps it) and never one a passwd entry uses.
+- **Nothing is chowned.** The daemon keeps owning every file; the helper
+  adds POSIX ACL entries for the VM's uid: `rwx` (plus default entries for
+  the VM and the daemon user) on the VM's run and data directories, `rw` or
+  `r` on each granted image, and `x` on the daemon-owned directories above
+  them. Sockets QEMU creates inherit the default entries, so the daemon
+  still reaches QMP and VNC.
+- Every ACL change is made on the object that was checked: the helper
+  opens it with `O_PATH | O_NOFOLLOW`, re-checks type and owner on the
+  handle, and runs `setfacl` on `/proc/<helper>/fd/<n>`, so a path the
+  daemon swaps for a symlink after the checks is refused rather than
+  followed. Files with more than one hard link are refused, so a grant
+  cannot reach the same inode under another name. Grants are never recursive: existing files in the VM's
+  directory (NVRAM) are granted one by one, new ones inherit the defaults.
+- Checks: both directories end in the VM id and belong to the daemon user;
+  every path is absolute and canonical (no symlink, no `..`); grants are
+  regular files owned by the daemon user; the log is an existing
+  daemon-owned file inside the VM's directory, opened without following
+  symlinks and re-checked after opening (owner, single link); the program
+  is a root-owned `qemu-system-*` that only root can modify.
+- QEMU runs with the VM's uid and gid and no supplementary groups, in its
+  own process group, under `aa-exec -p <profile>` when an AppArmor profile
+  is configured and AppArmor is enabled (the profile is loaded with
+  `apparmor_parser -r` the first time it is needed).
+- The daemon is not QEMU's parent and cannot signal another uid, so forced
+  stops go through `signal_vm { vm_id, pid, force }`, which only signals a
+  `qemu-system-*` process running as that VM's uid. Exits are noticed the
+  way a reattached VM's are.
+- `release_vm { vm_id, grants }` removes the image ACL entries when the run
+  ends; the run directory is deleted by the daemon as before.
+- Backing files of each disk are granted read-only; images outside pools
+  and passthrough host disks reach QEMU as before (NBD exports are sockets
+  in the helper's directory).
 
 ### LSM profiles
 
 `data/apparmor/qemu-ui-vm` is an AppArmor profile template for QEMU
-processes started by qemu-ui (run dirs, pools, firmware). Loading it is a
-manual administrator step (`apparmor_parser -r`), documented in the
-template; the daemon only detects whether AppArmor or SELinux is active
-and reports it.
+processes started by qemu-ui (run dirs, pools, firmware). With per-VM users
+and `apparmor_profile` set, the helper loads it when needed and starts QEMU
+under it; otherwise loading it is a manual administrator step
+(`apparmor_parser -r`), documented in the template. The daemon detects
+whether AppArmor or SELinux is active and reports it.
 
 ## Windows (M6-06)
 
