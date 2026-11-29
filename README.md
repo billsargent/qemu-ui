@@ -225,5 +225,11 @@ through a pull request with CI on Linux and Windows.
 
 ## Licence
 
-A licence has not been chosen yet. Until one is added, all rights are reserved by the
-author.
+qemu-ui is free software, licensed under the
+[GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later).
+You may use, modify and share it; if you run a modified version as a network
+service, you must offer its source to the people who use it.
+
+QEMU and the other tools qemu-ui runs are separate programs under their own
+licences; bundled third-party code (such as guacamole-common-js, Apache-2.0)
+keeps its own licence.

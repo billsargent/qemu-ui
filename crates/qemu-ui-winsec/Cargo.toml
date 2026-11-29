@@ -2,6 +2,7 @@
 name = "qemu-ui-winsec"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "Narrow Windows security wrappers (job objects, restricted tokens). The only crate in the workspace allowed `unsafe`."
 
 [lints.clippy]
