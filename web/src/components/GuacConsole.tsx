@@ -213,7 +213,7 @@ export function GuacConsole({
         {status !== "connected" && status !== "connecting" && <Button onClick={() => setAttempt((a) => a + 1)}>Reconnect</Button>}
         {message && <span className="ml-2 text-rose-600">{message}</span>}
       </div>
-      <div ref={target} tabIndex={0} className="min-h-96 flex-1 overflow-hidden rounded bg-zinc-950 outline-none" />
+      <div ref={target} tabIndex={0} className="min-h-0 flex-1 overflow-hidden rounded bg-zinc-950 outline-none" />
     </div>
   );
 }

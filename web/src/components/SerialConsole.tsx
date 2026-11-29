@@ -78,7 +78,7 @@ export function SerialConsole({ vmId, running }: { vmId: string; running: boolea
         <span className="text-zinc-500">Serial (ttyS0)</span>
         {running && status === "closed" && <Button onClick={() => setAttempt((a) => a + 1)}>Reconnect</Button>}
       </div>
-      <div ref={host} className="min-h-64 flex-1 overflow-hidden rounded bg-zinc-950 p-1" />
+      <div ref={host} className="min-h-0 flex-1 overflow-hidden rounded bg-zinc-950 p-1" />
     </div>
   );
 }
