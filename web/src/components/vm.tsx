@@ -12,7 +12,7 @@ const STATE_TONE: Record<VmState, "green" | "amber" | "red" | "zinc" | "blue"> =
   paused: "amber",
   stopped: "zinc",
   crashed: "red",
-  suspended: "blue",
+  suspended: "zinc",
 };
 
 // Mirrors qemu_ui_core::vm::explain_pause.
@@ -35,7 +35,7 @@ export function StateBadge({ vm }: { vm: VmSummary }) {
     ? `paused · ${vm.pause_reason}`
     : vm.state;
   return (
-    <Badge tone={STATE_TONE[vm.state]} title={vm.state === "paused" ? explainPause(vm.pause_reason) : undefined}>
+    <Badge dot tone={STATE_TONE[vm.state]} title={vm.state === "paused" ? explainPause(vm.pause_reason) : undefined}>
       {label}
     </Badge>
   );

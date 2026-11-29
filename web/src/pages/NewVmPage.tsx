@@ -65,7 +65,7 @@ function TemplatePanel({
           )}
         </div>
         {plan.tpm_missing && (
-          <label className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
             <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>Create this VM without a TPM. Setup will need the registry bypass described above, and the installation is unsupported.</span>
           </label>
@@ -121,7 +121,7 @@ export default function NewVmPage() {
 
   return (
     <div className="max-w-7xl space-y-4">
-      <h1 className="text-xl font-semibold">New virtual machine</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">New virtual machine</h1>
       {choice ? (
         <TemplatePanel
           choice={choice}

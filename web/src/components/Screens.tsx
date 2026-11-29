@@ -42,7 +42,7 @@ export function VmThumbnail({ vm }: { vm: VmSummary }) {
     <a
       ref={ref}
       href={`#/vms/${vm.id}/${vm.has_vnc ? "console" : "overview"}`}
-      className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded border border-zinc-200 bg-zinc-100 text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-950"
+      className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-950"
     >
       {live && visible && !failed ? (
         <img
@@ -69,7 +69,7 @@ export function DisplayCard({ vm }: { vm: VmDetail }) {
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-2">
           <a
-            className={`rounded px-2.5 py-1 text-xs font-medium ${live ? "bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900" : "pointer-events-none bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}
+            className={`rounded px-2.5 py-1 text-xs font-medium ${live ? "bg-accent text-white shadow-sm hover:bg-accent-strong" : "pointer-events-none bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}
             href={`/api/v1/vms/${vm.summary.id}/screenshot`}
             download
             aria-disabled={!live}
@@ -77,7 +77,7 @@ export function DisplayCard({ vm }: { vm: VmDetail }) {
             Save screenshot
           </a>
           <a
-            className={`rounded px-2.5 py-1 text-xs font-medium ${spice ? "bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900" : "pointer-events-none bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}
+            className={`rounded px-2.5 py-1 text-xs font-medium ${spice ? "bg-accent text-white shadow-sm hover:bg-accent-strong" : "pointer-events-none bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}
             href={`/api/v1/vms/${vm.summary.id}/console.vv`}
             download="console.vv"
             aria-disabled={!spice}

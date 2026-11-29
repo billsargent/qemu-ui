@@ -67,7 +67,7 @@ export default function JobsPage() {
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs });
   return (
     <div className="max-w-5xl space-y-4">
-      <h1 className="text-xl font-semibold">Jobs</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
       <Card title="Recent jobs">
         {jobs.isPending ? (
           <p className="text-sm text-zinc-500">Loading…</p>

@@ -137,7 +137,7 @@ export function ConnectCards({ vm }: { vm: VmDetail }) {
                 const c = svc.connect(connectHost(fwd.host_addr), fwd.host_port);
                 const pending = running && net.data && !isActive(fwd);
                 return (
-                  <div key={svc.name} className="rounded border border-zinc-200 p-2 dark:border-zinc-800">
+                  <div key={svc.name} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
                     <div className="mb-1 flex items-center gap-2 text-xs">
                       <span className="font-semibold">{svc.name}</span>
                       <span className="text-zinc-500">
@@ -162,7 +162,7 @@ export function ConnectCards({ vm }: { vm: VmDetail }) {
               }
               const port = freePort(svc.hostPort, used);
               return (
-                <div key={svc.name} className="rounded border border-dashed border-zinc-300 p-2 dark:border-zinc-700">
+                <div key={svc.name} className="rounded-lg border border-dashed border-zinc-300 p-2 dark:border-zinc-700">
                   <div className="mb-1 text-xs">
                     <span className="font-semibold">{svc.name}</span>{" "}
                     <span className="text-zinc-500">no forward to guest port {svc.guestPorts[0]}</span>

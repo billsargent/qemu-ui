@@ -38,8 +38,8 @@ export default function VmPage({ id, tab }: { id: string; tab: string }) {
           <a
             key={t}
             href={`#/vms/${id}/${t}`}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm capitalize ${
-              current === t ? "border-zinc-900 font-medium dark:border-zinc-100" : "border-transparent text-zinc-500"
+            className={`-mb-px border-b-2 px-3 py-2 text-sm capitalize transition-colors ${
+              current === t ? "border-sky-500 font-medium text-sky-700 dark:text-sky-200" : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 dark:hover:border-zinc-700 dark:hover:text-zinc-200"
             }`}
           >
             {t}
@@ -70,7 +70,7 @@ function Header({ d }: { d: VmDetail }) {
       <a href="#/dashboard" className="text-sm text-zinc-500 hover:underline">
         VMs /
       </a>
-      <h1 className="text-xl font-semibold">{s.name}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{s.name}</h1>
       <StateBadge vm={s} />
       {s.state !== "stopped" && <AccelBadge accel={s.accel} />}
       {uptime && <span className="text-xs text-zinc-500">up {uptime}</span>}

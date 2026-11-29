@@ -14,7 +14,7 @@ export function useAuthState() {
 function Centered({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <div className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-7 shadow-card dark:border-zinc-800 dark:bg-zinc-900/90">
         <div className="mb-1 font-mono text-lg font-semibold">qemu-ui</div>
         <h1 className="mb-4 text-sm text-zinc-500">{title}</h1>
         {children}
@@ -198,7 +198,7 @@ export function SetupBanner() {
   const auth = useAuthState();
   if (!auth.data || auth.data.setup_complete) return null;
   return (
-    <div className="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+    <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
       No admin account yet: anyone using this machine can control qemu-ui, and
       it can't be opened from the network.{" "}
       <a className="font-medium underline" href="#/setup">

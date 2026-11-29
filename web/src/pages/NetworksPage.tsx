@@ -211,7 +211,7 @@ function NetworkRow({ n }: { n: NetworkInfo }) {
   const err = save.error ?? remove.error;
 
   return (
-    <li className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
+    <li className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
       {!editing ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{n.name}</span>
@@ -294,7 +294,7 @@ export default function NetworksPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="text-xl font-semibold">Networks</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Networks</h1>
       <Card title="Networks">
         <p className="mb-3 text-xs text-zinc-500">
           Named networks that VM NICs attach to. A NIC can also use its own private NAT without a network object.

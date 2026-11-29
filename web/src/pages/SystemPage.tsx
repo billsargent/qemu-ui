@@ -28,7 +28,7 @@ export default function SystemPage() {
     <div className="max-w-6xl space-y-5">
       <SecurityCard />
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">System</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">System</h1>
         {caps && (
           <span className="text-sm text-zinc-500">
             {caps.host.os} · {caps.host.arch} · scanned {new Date(caps.scanned_at * 1000).toLocaleString()}
@@ -91,7 +91,7 @@ function Accelerators({ caps }: { caps: HostCaps }) {
               <div className="mb-1 font-mono text-xs text-zinc-500">qemu-system-{b.arch}</div>
               <div className="flex flex-wrap gap-2">
                 {b.accels.map((a) => (
-                  <div key={a.name} className="min-w-48 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-800">
+                  <div key={a.name} className="min-w-48 rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-800">
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-medium">{a.name}</span>
                       {a.available ? (
@@ -243,7 +243,7 @@ function EmulatorDetail({ b }: { b: BinaryCaps }) {
         ))}
         {tab !== "backends" && (
           <input
-            className="ml-3 rounded border border-zinc-300 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
+            className="ml-3 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-xs dark:border-zinc-700"
             placeholder="Filter…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
