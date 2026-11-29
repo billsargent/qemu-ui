@@ -216,6 +216,12 @@ grants }` instead of starting QEMU itself:
   `r` on each granted image, and `x` on the daemon-owned directories above
   them. Sockets QEMU creates inherit the default entries, so the daemon
   still reaches QMP and VNC.
+- Every ACL change is made on the object that was checked: the helper
+  opens it with `O_PATH | O_NOFOLLOW`, re-checks type and owner on the
+  handle, and runs `setfacl` on `/proc/<helper>/fd/<n>`, so a path the
+  daemon swaps for a symlink after the checks is refused rather than
+  followed. Grants are never recursive: existing files in the VM's
+  directory (NVRAM) are granted one by one, new ones inherit the defaults.
 - Checks: both directories end in the VM id and belong to the daemon user;
   every path is absolute and canonical (no symlink, no `..`); grants are
   regular files owned by the daemon user; the log is an existing

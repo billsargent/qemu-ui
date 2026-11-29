@@ -27,7 +27,7 @@ fn path_str(p: &Path) -> String {
 impl Supervisor {
     /// The image files `spec` opens: disks writable unless read-only or
     /// CD-ROM, backing files read-only.
-    async fn image_grants(&self, spec: &VmSpec) -> Vec<FileGrant> {
+    async fn image_grants(&self, id: &str, spec: &VmSpec) -> Vec<FileGrant> {
         let qemu_img = self.qemu_img().await;
         let mut out: Vec<FileGrant> = Vec::new();
         let mut add = |path: String, writable: bool| match out.iter_mut().find(|g| g.path == path) {
@@ -46,6 +46,17 @@ impl Supervisor {
                     if let Ok(p) = std::fs::canonicalize(&link.filename) {
                         add(path_str(&p), false);
                     }
+                }
+            }
+        }
+        // Files already in the VM's directory (UEFI NVRAM): new ones get the
+        // directory's default ACL, existing ones need their own grant.
+        if let Ok(entries) = std::fs::read_dir(self.vm_dir(id)) {
+            for e in entries.flatten() {
+                if e.file_type().is_ok_and(|t| t.is_file())
+                    && let Ok(p) = std::fs::canonicalize(e.path())
+                {
+                    add(path_str(&p), true);
                 }
             }
         }
@@ -68,7 +79,7 @@ impl Supervisor {
             let (child, p) = procs::spawn_detached(program, args, log)?;
             return Ok((Some(child), p));
         }
-        let grants = self.image_grants(spec).await;
+        let grants = self.image_grants(id, spec).await;
         // The helper only opens an existing, daemon-owned log.
         std::fs::OpenOptions::new()
             .create(true)

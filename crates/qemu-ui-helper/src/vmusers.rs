@@ -64,8 +64,12 @@ pub trait Host: Send + Sync {
     fn account_exists(&self, uid: u32) -> bool;
     fn meta(&self, p: &Path) -> Result<Meta>;
     fn canonical(&self, p: &Path) -> Result<PathBuf>;
-    /// `setfacl` with these arguments (`-m`/`-x`, `-d`, `-R`, spec, path).
-    fn setfacl(&self, args: &[&str], p: &Path) -> Result<()>;
+    /// `setfacl args` on exactly the object at `p`, which must still be a
+    /// `kind` owned by `owner` and not a symlink *when it is changed*: the
+    /// object is opened without following symlinks, checked on the open
+    /// handle, and the ACL applied through that handle, so a path swapped
+    /// after the earlier checks cannot redirect the change.
+    fn acl(&self, args: &[&str], p: &Path, kind: Kind, owner: u32) -> Result<()>;
     /// Real uid and executable name of a process.
     fn process(&self, pid: u32) -> Result<(u32, String)>;
     fn signal(&self, pid: u32, force: bool) -> Result<()>;
@@ -270,20 +274,23 @@ impl VmUsers {
         let vm = format!("u:{uid}");
         let rwx = format!("{vm}:rwx");
         let defaults = format!("{vm}:rwx,u:{daemon}:rwx");
+        // No recursive grants: existing files the VM needs (NVRAM) come as
+        // explicit grants, new ones inherit the default entries.
+        let x = format!("{vm}:x");
         for dir in [&run_dir, &vm_dir] {
+            self.host.acl(&["-m", &rwx], dir, Kind::Dir, daemon)?;
             self.host
-                .setfacl(&["-R", "-m", &format!("{vm}:rwX")], dir)?;
-            self.host.setfacl(&["-m", &rwx], dir)?;
-            self.host.setfacl(&["-d", "-m", &defaults], dir)?;
+                .acl(&["-d", "-m", &defaults], dir, Kind::Dir, daemon)?;
             for parent in self.daemon_parents(dir, daemon) {
-                self.host.setfacl(&["-m", &format!("{vm}:x")], &parent)?;
+                self.host.acl(&["-m", &x], &parent, Kind::Dir, daemon)?;
             }
         }
         for (file, writable) in &files {
             let perm = if *writable { "rw" } else { "r" };
-            self.host.setfacl(&["-m", &format!("{vm}:{perm}")], file)?;
+            self.host
+                .acl(&["-m", &format!("{vm}:{perm}")], file, Kind::File, daemon)?;
             for parent in self.daemon_parents(file, daemon) {
-                self.host.setfacl(&["-m", &format!("{vm}:x")], &parent)?;
+                self.host.acl(&["-m", &x], &parent, Kind::Dir, daemon)?;
             }
         }
         let pid = self.host.spawn(
@@ -332,7 +339,7 @@ impl VmUsers {
         };
         let entry = format!("u:{uid}");
         for (file, _) in self.checked_grants(grants, daemon)? {
-            self.host.setfacl(&["-x", &entry], &file)?;
+            self.host.acl(&["-x", &entry], &file, Kind::File, daemon)?;
         }
         Ok(())
     }
@@ -382,13 +389,37 @@ impl Host for HostOps {
         Ok(std::fs::canonicalize(p)?)
     }
 
-    fn setfacl(&self, args: &[&str], p: &Path) -> Result<()> {
+    #[cfg(unix)]
+    fn acl(&self, args: &[&str], p: &Path, kind: Kind, owner: u32) -> Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        use std::os::unix::io::AsRawFd;
+        // O_PATH | O_NOFOLLOW: a symlink is opened as itself (and refused
+        // below), never followed.
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(O_PATH | O_NOFOLLOW)
+            .open(p)
+            .with_context(|| format!("opening {}", p.display()))?;
+        let m = f.metadata()?;
+        let is_kind = match kind {
+            Kind::File => m.file_type().is_file(),
+            Kind::Dir => m.file_type().is_dir(),
+            Kind::Other => false,
+        };
+        if !is_kind || m.uid() != owner {
+            bail!("'{}' changed while access was being granted", p.display());
+        }
+        // The fd's /proc link resolves to the opened object itself, not to
+        // whatever the path names now. setfacl follows symlink arguments by
+        // default, which is what makes it reach that object.
+        let handle = format!("/proc/{}/fd/{}", std::process::id(), f.as_raw_fd());
         let out = std::process::Command::new("setfacl")
             .args(args)
             .arg("--")
-            .arg(p)
+            .arg(&handle)
             .output()
             .context("running setfacl (install the acl package)")?;
+        drop(f);
         if !out.status.success() {
             bail!(
                 "setfacl {}: {}",
@@ -397,6 +428,11 @@ impl Host for HostOps {
             );
         }
         Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn acl(&self, _args: &[&str], _p: &Path, _kind: Kind, _owner: u32) -> Result<()> {
+        bail!("per-VM users are Linux-only")
     }
 
     fn process(&self, pid: u32) -> Result<(u32, String)> {
@@ -494,6 +530,10 @@ impl Host for HostOps {
     }
 }
 
+/// `O_PATH` (the same on every Linux architecture qemu-ui builds for).
+#[cfg(unix)]
+const O_PATH: i32 = 0o10000000;
+
 /// `O_NOFOLLOW` (generic Linux value; 32-bit Arm and PowerPC differ).
 #[cfg(unix)]
 #[cfg(any(
@@ -521,6 +561,7 @@ mod tests {
     struct Fake {
         metas: HashMap<PathBuf, Meta>,
         links: HashMap<PathBuf, PathBuf>,
+        swapped: std::collections::HashSet<PathBuf>,
         accounts: Vec<u32>,
         procs: HashMap<u32, (u32, String)>,
         apparmor: bool,
@@ -574,7 +615,15 @@ mod tests {
                 .map(|_| p.to_path_buf())
                 .context("missing")
         }
-        fn setfacl(&self, args: &[&str], p: &Path) -> Result<()> {
+        fn acl(&self, args: &[&str], p: &Path, kind: Kind, owner: u32) -> Result<()> {
+            // A path swapped for a symlink after the checks.
+            if self.swapped.contains(p) {
+                bail!("'{}' changed while access was being granted", p.display());
+            }
+            let m = self.metas.get(p).context("missing")?;
+            if m.kind != kind || m.uid != owner {
+                bail!("'{}' changed while access was being granted", p.display());
+            }
             self.acl
                 .lock()
                 .unwrap()
@@ -788,6 +837,28 @@ mod tests {
     }
 
     #[test]
+    fn a_path_swapped_after_the_checks_is_refused() {
+        for swapped in ["/pool/a.qcow2", "/pool", "/run/qemu-ui/v1"] {
+            let mut fake = world();
+            fake.swapped.insert(swapped.into());
+            let (f, u, state) = users(fake);
+            let e = spawn(
+                &u,
+                &policy(),
+                "/usr/bin/qemu-system-x86_64",
+                &grants(&[("/pool/a.qcow2", true)]),
+            )
+            .unwrap_err();
+            assert!(
+                format!("{e:#}").contains("changed while"),
+                "{swapped}: {e:#}"
+            );
+            assert!(f.spawned.lock().unwrap().is_empty(), "{swapped}");
+            let _ = std::fs::remove_file(state);
+        }
+    }
+
+    #[test]
     fn apparmor_profile_is_loaded_once_and_applied() {
         let mut fake = world();
         fake.apparmor = true;
@@ -878,7 +949,12 @@ mod host_linux {
             .is_ok_and(|o| o.status.success());
         if has_setfacl {
             let spec = "u:4000123:r";
-            match h.setfacl(&["-m", spec], &file) {
+            // A symlink is refused, never followed to its target.
+            assert!(
+                h.acl(&["-m", spec], &link, Kind::File, me.uid).is_err(),
+                "symlink must be refused"
+            );
+            match h.acl(&["-m", spec], &file, Kind::File, me.uid) {
                 Ok(()) => {
                     let out = std::process::Command::new("getfacl")
                         .arg("-n")
@@ -887,7 +963,8 @@ mod host_linux {
                         .unwrap();
                     let acl = String::from_utf8_lossy(&out.stdout);
                     assert!(acl.contains("user:4000123:r"), "{acl}");
-                    h.setfacl(&["-x", "u:4000123"], &file).unwrap();
+                    h.acl(&["-x", "u:4000123"], &file, Kind::File, me.uid)
+                        .unwrap();
                 }
                 // Some file systems (tmpfs without ACL support) refuse.
                 Err(e) => eprintln!("skipping ACL check: {e:#}"),
