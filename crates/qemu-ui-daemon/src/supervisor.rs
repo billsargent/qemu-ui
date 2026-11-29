@@ -47,6 +47,7 @@ mod rules;
 mod snapshots;
 mod suspend;
 mod taps;
+mod vmuser;
 
 pub use autostart::AutostartPolicy;
 
@@ -1378,7 +1379,9 @@ impl Supervisor {
                 return Err(OpError::Failed(e));
             }
         };
-        let (child, proc_id) = match procs::spawn_detached(&compiled.program, &compiled.args, &log)
+        let (child, proc_id) = match self
+            .spawn_qemu(id, &spec, &compiled.program, &compiled.args, &run_dir, &log)
+            .await
         {
             Ok(x) => x,
             Err(e) => {
@@ -1431,14 +1434,18 @@ impl Supervisor {
         drop(start_locks);
 
         // Reap the child while we are its parent; report how it exited.
-        let (exit_tx, exit_rx) = oneshot::channel::<String>();
-        std::thread::spawn(move || {
-            let mut child = child;
-            let status = child
-                .wait()
-                .map(|s| s.to_string())
-                .unwrap_or_else(|e| e.to_string());
-            let _ = exit_tx.send(status);
+        // A QEMU the helper started as the VM's user is not our child: its
+        // exit is noticed like a reattached VM's.
+        let exit_rx = child.map(|mut child| {
+            let (exit_tx, exit_rx) = oneshot::channel::<String>();
+            std::thread::spawn(move || {
+                let status = child
+                    .wait()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|e| e.to_string());
+                let _ = exit_tx.send(status);
+            });
+            exit_rx
         });
 
         match self
@@ -1465,10 +1472,10 @@ impl Supervisor {
                 );
                 let this = self.clone();
                 let vm = id.to_string();
-                tokio::spawn(async move { this.monitor(vm, qmp, Some(exit_rx)).await });
+                tokio::spawn(async move { this.monitor(vm, qmp, exit_rx).await });
             }
             Err(e) => {
-                procs::terminate(proc_id, true);
+                self.kill_qemu(id, proc_id, true).await;
                 let tail = procs::log_tail(&log, 5);
                 let msg = if tail.is_empty() {
                     format!("{e:#}")
@@ -1680,6 +1687,7 @@ impl Supervisor {
         self.release_taps(id);
         self.switches.release(id);
         self.release_limits(id);
+        self.release_vm_user(id);
         crate::spice::clear(&self.store, id);
         let expected = live
             .as_ref()
@@ -2010,7 +2018,7 @@ impl Supervisor {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         if procs::alive(proc_id) {
-            procs::terminate(proc_id, true);
+            self.kill_qemu(id, proc_id, true).await;
         }
         self.summary_of(id).await
     }

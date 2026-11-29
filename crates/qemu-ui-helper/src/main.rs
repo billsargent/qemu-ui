@@ -9,6 +9,7 @@ mod disks;
 mod exports;
 mod server;
 mod taps;
+mod vmusers;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -136,10 +137,12 @@ async fn main() -> Result<()> {
     let (secret, allowed_uid) = (Some(load_or_create_secret(&state)?), None);
 
     let taps = taps::Taps::open(state.join("taps.json"), Box::new(taps::HostRunner));
+    let vm_users = vmusers::VmUsers::open(state.join("vm-users.json"), Box::new(vmusers::HostOps));
     let helper = Arc::new(server::Helper::new(
         config,
         exports,
         taps,
+        vm_users,
         secret,
         allowed_uid,
         state.join("audit.log"),

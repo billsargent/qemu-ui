@@ -235,6 +235,7 @@ pub mod tests {
         IsolationPolicy {
             cgroups: true,
             cgroup_parent: None,
+            ..Default::default()
         }
     }
 
@@ -301,6 +302,7 @@ pub mod tests {
         let bad = IsolationPolicy {
             cgroups: true,
             cgroup_parent: Some("../../etc".into()),
+            ..Default::default()
         };
         assert!(err(cg.apply(&bad, "a", 9, Some(1000), &limits())).contains("cgroup_parent"));
         assert!(
