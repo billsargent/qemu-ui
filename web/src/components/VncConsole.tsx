@@ -326,7 +326,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
         )}
       </div>
       {presenceBar}
-      <div ref={target} className="min-h-96 flex-1 overflow-hidden rounded bg-zinc-950" />
+      <div ref={target} className="min-h-0 flex-1 overflow-hidden rounded bg-zinc-950" />
     </div>
   );
 }

@@ -49,7 +49,7 @@ export default function VmPage({ id, tab }: { id: string; tab: string }) {
       {current === "overview" && <Overview d={d} />}
       {current === "overview" && <QmpConsole vmId={id} running={active} />}
       {current === "console" && (
-        <div className="grid min-h-[36rem] flex-1 grid-cols-1 gap-4 2xl:grid-cols-[3fr_2fr]">
+        <div className="grid h-[calc(100vh-11rem)] min-h-[30rem] grid-cols-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-4 2xl:grid-cols-[3fr_2fr] 2xl:grid-rows-1">
           <VncConsole vmId={id} running={active && (d.spec.display.vnc || d.spec.display.spice)} />
           <SerialConsole vmId={id} running={active} />
         </div>
