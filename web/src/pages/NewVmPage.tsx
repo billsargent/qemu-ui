@@ -1,3 +1,4 @@
+import { SquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
@@ -5,7 +6,7 @@ import type { VmSpec } from "../api/generated/VmSpec";
 import { VmEditor } from "../components/VmEditor";
 import { ImportCard } from "../components/ImportExport";
 import { TemplateGallery, type TemplateChoice } from "../components/TemplateGallery";
-import { Button, Card, Field, inputCls } from "../components/ui";
+import { Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 import { navigate } from "../router";
 
 /** The plan's notes, the new disk's size and, when needed, consent to go without a TPM. */
@@ -65,7 +66,7 @@ function TemplatePanel({
           )}
         </div>
         {plan.tpm_missing && (
-          <label className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
             <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>Create this VM without a TPM. Setup will need the registry bypass described above, and the installation is unsupported.</span>
           </label>
@@ -121,7 +122,7 @@ export default function NewVmPage() {
 
   return (
     <div className="max-w-7xl space-y-4">
-      <h1 className="text-xl font-semibold">New virtual machine</h1>
+      <PageHeader icon={SquarePlus} title="New virtual machine" />
       {choice ? (
         <TemplatePanel
           choice={choice}

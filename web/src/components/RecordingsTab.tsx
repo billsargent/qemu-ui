@@ -122,7 +122,7 @@ export function RecordingsTab({ d }: { d: VmDetail }) {
         {list.data && list.data.recordings.length === 0 && <p className="text-sm text-zinc-500">No recordings yet.</p>}
         <ul className="space-y-1 text-sm">
           {list.data?.recordings.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-2 rounded border border-zinc-200 px-2 py-1.5 dark:border-zinc-800">
+            <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 px-2 py-1.5 dark:border-zinc-800">
               <span>{new Date(Number(r.started_at) * 1000).toLocaleString()}</span>
               <Badge tone={TONE[r.status]}>{r.status}</Badge>
               <span className="text-xs text-zinc-500">

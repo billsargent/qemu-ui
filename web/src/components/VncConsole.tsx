@@ -173,7 +173,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
 
   if (!running) {
     return (
-      <div className="flex h-96 items-center justify-center rounded border border-dashed border-zinc-300 text-sm text-zinc-500 dark:border-zinc-700">
+      <div className="flex h-96 items-center justify-center rounded-lg border border-dashed border-zinc-300 text-sm text-zinc-500 dark:border-zinc-700">
         Start the VM to see its display.
       </div>
     );
@@ -181,7 +181,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
   if (display.data && !engine) {
     const why = display.data.engines.map((e) => e.reason).find(Boolean);
     return (
-      <div className="flex h-96 items-center justify-center rounded border border-dashed border-zinc-300 text-sm text-zinc-500 dark:border-zinc-700">
+      <div className="flex h-96 items-center justify-center rounded-lg border border-dashed border-zinc-300 text-sm text-zinc-500 dark:border-zinc-700">
         {why ?? "No display engine is available for this VM."}
       </div>
     );
@@ -190,7 +190,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
   const picker =
     streaming.length > 1 ? (
       <select
-        className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
+        className="rounded-lg border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
         title="Console engine for this browser"
         value={engine?.id ?? ""}
         onChange={(e) => choose(e.target.value)}

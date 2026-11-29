@@ -135,7 +135,7 @@ function Node({ s, isHead, vm, busy }: { s: SnapshotInfo; isHead: boolean; vm: V
       </div>
       {s.description && <p className="text-xs text-zinc-500">{s.description}</p>}
       {confirm === "revert" && (
-        <div className="mt-2 rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800">
+        <div className="mt-2 rounded-lg border border-zinc-200 p-2 text-xs dark:border-zinc-800">
           <p>
             {running
               ? "The VM jumps back to this snapshot's memory and disk state."
@@ -161,7 +161,7 @@ function Node({ s, isHead, vm, busy }: { s: SnapshotInfo; isHead: boolean; vm: V
         </div>
       )}
       {confirm === "delete" && (
-        <div className="mt-2 flex items-center gap-2 rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800">
+        <div className="mt-2 flex items-center gap-2 rounded-lg border border-zinc-200 p-2 text-xs dark:border-zinc-800">
           <span>
             {external
               ? "Delete this snapshot? Its frozen images are merged into the images built on them (the VM must be stopped). Its children stay, attached to its parent."

@@ -6,6 +6,12 @@ that survive closing the browser or restarting the daemon.
 
 ![Dashboard with running VMs and live console thumbnails](docs/images/dashboard.png)
 
+<details><summary>Light theme</summary>
+
+![Dashboard in the light theme](docs/images/dashboard-light.png)
+
+</details>
+
 > **Status: pre-release.** Milestones M0–M7 of [plan.md](plan.md) have landed. There are
 > no binary releases yet; build from source (below). Expect rough edges.
 

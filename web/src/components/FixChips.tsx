@@ -76,7 +76,7 @@ export function FixButton({ rule }: { rule: string }) {
   return (
     <button
       type="button"
-      className="ml-1 rounded border border-current px-1.5 text-[11px] font-medium hover:bg-amber-50 disabled:opacity-50 dark:hover:bg-amber-950"
+      className="ml-1 rounded-lg border border-current px-1.5 text-[11px] font-medium hover:bg-amber-50 disabled:opacity-50 dark:hover:bg-amber-950"
       disabled={ctx.pending !== null}
       title={fix.description}
       onClick={() => ctx.apply(rule)}
@@ -96,7 +96,7 @@ export function FixError() {
 export function ChangedChips({ changed, onDismiss }: { changed: Changed[]; onDismiss: () => void }) {
   if (!changed.length) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded border border-sky-300 bg-sky-50 px-3 py-2 text-xs dark:border-sky-800 dark:bg-sky-950">
+    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs dark:border-sky-800 dark:bg-sky-950">
       <span className="font-medium text-sky-800 dark:text-sky-300">Changed by fixes (not saved yet):</span>
       {changed.map((c) => (
         <span

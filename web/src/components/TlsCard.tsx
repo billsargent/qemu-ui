@@ -62,7 +62,7 @@ export function TlsCard() {
         )}
         {t.ca_download && (
           <div className="space-y-2">
-            <a className="inline-block rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900" href="/api/v1/tls/ca.pem">
+            <a className="inline-block rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-accent-strong" href="/api/v1/tls/ca.pem">
               Download certificate authority
             </a>
             <p className="text-xs text-zinc-500">Trust it once per device; the daemon renews its server certificate from the same authority, so trust keeps working.</p>

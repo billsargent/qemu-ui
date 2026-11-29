@@ -1,9 +1,10 @@
+import { ScrollText } from "lucide-react";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { AuditEntry } from "../api/generated/AuditEntry";
 import type { AuditQuery } from "../api/generated/AuditQuery";
-import { Badge, Button, Card, Field, inputCls } from "../components/ui";
+import { Badge, Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 
 /** `YYYY-MM-DDTHH:mm` from a datetime-local input → unix seconds. */
 function toSecs(v: string): number | null {
@@ -88,7 +89,7 @@ export default function AuditPage() {
   return (
     <div className="max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Audit log</h1>
+        <PageHeader icon={ScrollText} title="Audit log" />
         {retention && (
           <span className="text-sm text-zinc-500">
             kept for {retention.max_age_days} days, up to {retention.max_entries.toLocaleString()} entries

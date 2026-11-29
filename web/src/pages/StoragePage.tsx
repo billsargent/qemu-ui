@@ -1,8 +1,9 @@
+import { HardDrive } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { PoolSummary } from "../api/generated/PoolSummary";
-import { Badge, Button, Card, Field, inputCls } from "../components/ui";
+import { Badge, Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 import { navigate } from "../router";
 import { Uploader } from "../components/Uploader";
 import { BackupsPanel } from "../components/Backups";
@@ -27,7 +28,7 @@ export default function StoragePage({ pool, image }: { pool?: string; image?: st
   const current = pool ?? "default";
   return (
     <div className="max-w-7xl space-y-5">
-      <h1 className="text-xl font-semibold">Storage</h1>
+      <PageHeader icon={HardDrive} title="Storage" />
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {pools.data?.map((p) => <PoolCard key={p.name} p={p} selected={p.name === current} />)}
         <AddPool />
@@ -56,7 +57,7 @@ function PoolCard({ p, selected }: { p: PoolSummary; selected: boolean }) {
     <button
       type="button"
       onClick={() => navigate(`/storage/${p.name}`)}
-      className={`rounded-lg border bg-white p-3 text-left dark:bg-zinc-900 ${
+      className={`rounded-xl border bg-white p-3 text-left shadow-card dark:bg-zinc-900/80 ${
         selected ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-200 dark:border-zinc-800"
       }`}
     >
@@ -110,7 +111,7 @@ function AddPool() {
   }
   return (
     <form
-      className="space-y-2 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900"
+      className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-card dark:border-zinc-800 dark:bg-zinc-900/80"
       onSubmit={(e) => {
         e.preventDefault();
         add.mutate();

@@ -37,7 +37,7 @@ export function DevicePalette({
   const unavailable = (palette.data ?? []).filter((e) => !e.available).length;
 
   return (
-    <div className="rounded border border-zinc-200 p-2 dark:border-zinc-800">
+    <div className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input autoFocus className={`${inputCls} w-56`} placeholder="Search devices" value={q} onChange={(e) => setQ(e.target.value)} />
         {unavailable > 0 && (

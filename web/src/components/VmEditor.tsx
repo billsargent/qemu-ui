@@ -407,7 +407,7 @@ export function VmEditor({
           {spec.disks.length === 0 && <p className="text-sm text-zinc-500">No disks. Add an installer ISO and a system disk.</p>}
           <div className="space-y-3">
             {spec.disks.map((d, i) => (
-              <div key={i} className="rounded border border-zinc-200 p-2 dark:border-zinc-800">
+              <div key={i} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                   <Field label="Image">
                     <select
@@ -547,7 +547,7 @@ export function VmEditor({
         >
           {spec.nics.length === 0 && <p className="text-sm text-zinc-500">No network.</p>}
           {spec.nics.map((n, i) => (
-            <div key={i} className="mb-3 rounded border border-zinc-200 p-2 dark:border-zinc-800">
+            <div key={i} className="mb-3 rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
               <div className="grid grid-cols-3 gap-2">
                 <NicModelField
                   arch={spec.arch}
@@ -698,7 +698,7 @@ export function VmEditor({
               <label className="flex items-center gap-2" title="The console engine viewers get first; each viewer can still switch">
                 Preferred console
                 <select
-                  className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
+                  className="rounded-lg border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
                   value={spec.display.engine ?? ""}
                   onChange={(e) => set({ display: { ...spec.display, engine: e.target.value || undefined } })}
                 >
@@ -933,7 +933,7 @@ function SharesCard({
       ) : (
         <div className="space-y-3">
           {shares.map((s, i) => (
-            <div key={i} className="rounded border border-zinc-200 p-2 dark:border-zinc-800">
+            <div key={i} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
               <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Field label="Share root">
                   <select className={inputCls} value={s.root} onChange={(e) => update(i, { root: e.target.value })}>

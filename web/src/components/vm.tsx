@@ -12,7 +12,7 @@ const STATE_TONE: Record<VmState, "green" | "amber" | "red" | "zinc" | "blue"> =
   paused: "amber",
   stopped: "zinc",
   crashed: "red",
-  suspended: "blue",
+  suspended: "zinc",
 };
 
 // Mirrors qemu_ui_core::vm::explain_pause.
@@ -35,7 +35,7 @@ export function StateBadge({ vm }: { vm: VmSummary }) {
     ? `paused · ${vm.pause_reason}`
     : vm.state;
   return (
-    <Badge tone={STATE_TONE[vm.state]} title={vm.state === "paused" ? explainPause(vm.pause_reason) : undefined}>
+    <Badge dot tone={STATE_TONE[vm.state]} title={vm.state === "paused" ? explainPause(vm.pause_reason) : undefined}>
       {label}
     </Badge>
   );
@@ -82,7 +82,7 @@ export function VmActions({ vm, compact }: { vm: VmSummary; compact?: boolean })
   const act = (a: VmAction) => () => m.mutate(a);
   const s = vm.state;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className={`flex items-center gap-1.5 ${compact ? "" : "flex-wrap"}`}>
       {(s === "stopped" || s === "crashed") && (
         <Button onClick={act("start")} disabled={busy}>
           {busy ? "Starting…" : "Start"}
@@ -110,10 +110,10 @@ export function VmActions({ vm, compact }: { vm: VmSummary; compact?: boolean })
       )}
       {s === "running" && (
         <>
-          <Button variant="ghost" onClick={act("stop")} disabled={busy} title="ACPI power button: the guest shuts down">
+          <Button variant="ghost" onClick={act("stop")} disabled={busy} iconOnly={compact} title="ACPI power button: the guest shuts down">
             Shut down
           </Button>
-          <Button variant="ghost" onClick={act("pause")} disabled={busy}>
+          <Button variant="ghost" onClick={act("pause")} disabled={busy} iconOnly={compact}>
             Pause
           </Button>
           {!compact && (
@@ -124,7 +124,7 @@ export function VmActions({ vm, compact }: { vm: VmSummary; compact?: boolean })
         </>
       )}
       {s === "paused" && (
-        <Button onClick={act("resume")} disabled={busy}>
+        <Button onClick={act("resume")} disabled={busy} iconOnly={compact}>
           Resume
         </Button>
       )}
@@ -143,6 +143,7 @@ export function VmActions({ vm, compact }: { vm: VmSummary; compact?: boolean })
           variant="ghost"
           onClick={act("force-stop")}
           disabled={busy}
+          iconOnly={compact}
           title="Stop immediately, like pulling the power cord"
         >
           Force stop
