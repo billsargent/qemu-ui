@@ -11,28 +11,8 @@ import SystemPage from "./pages/SystemPage";
 import VmPage from "./pages/VmPage";
 import { useRoute } from "./router";
 import { AuthGate, SetupBanner } from "./components/Auth";
-import { useEffect, useState } from "react";
+import { toggleDark, useAppearance } from "./appearance";
 import { Cpu, HardDrive, Network, ScrollText, ListChecks, Settings2, Moon, Sun, type LucideIcon } from "lucide-react";
-
-const THEME_KEY = "qemu-ui-theme";
-
-/** Light/dark toggle; the initial class is set by /theme-init.js. */
-function useTheme(): [boolean, () => void] {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
-  const toggle = () =>
-    setDark((d) => {
-      try {
-        localStorage.setItem(THEME_KEY, d ? "light" : "dark");
-      } catch {
-        // Storage can be unavailable (private mode); the toggle still works.
-      }
-      return !d;
-    });
-  return [dark, toggle];
-}
 
 function Shell() {
   const route = useRoute();
@@ -41,7 +21,8 @@ function Shell() {
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs });
   const activeJobs = (jobs.data ?? []).filter((j) => j.status === "queued" || j.status === "running").length;
 
-  const [dark, toggleTheme] = useTheme();
+  const { dark } = useAppearance();
+  const toggleTheme = toggleDark;
   const nav: { href: string; label: string; icon: LucideIcon; active: boolean }[] = [
     { href: "#/dashboard", label: "Virtual machines", icon: Cpu, active: route.page === "dashboard" || route.page === "vm" || route.page === "new-vm" },
     { href: "#/storage", label: "Storage", icon: HardDrive, active: route.page === "storage" },

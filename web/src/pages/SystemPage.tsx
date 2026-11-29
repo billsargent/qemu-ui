@@ -1,3 +1,4 @@
+import { AppearanceCard } from "../components/AppearanceCard";
 import { Settings2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SecurityCard } from "../components/Auth";
@@ -28,6 +29,7 @@ export default function SystemPage() {
   return (
     <div className="max-w-6xl space-y-5">
       <SecurityCard />
+      <AppearanceCard />
       <div className="flex flex-wrap items-center gap-3">
         <PageHeader icon={Settings2} title="System" />
         {caps && (

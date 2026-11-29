@@ -31,22 +31,60 @@
   --color-zinc-900: #191e2b;
   --color-zinc-950: #10131c;
 
-  --color-sky-50: #f3f1ff;
-  --color-sky-100: #e9e5ff;
-  --color-sky-200: #d5cdff;
-  --color-sky-300: #b7a8ff;
-  --color-sky-400: #9a82fb;
-  --color-sky-500: #8160f5;
-  --color-sky-600: #6d45e8;
-  --color-sky-700: #5b36cc;
-  --color-sky-800: #4b2ea6;
-  --color-sky-900: #3c2884;
-  --color-sky-950: #241650;
+  /* The accent scale comes from the selected preset (see below). */
+  --color-sky-50: var(--acc-50);
+  --color-sky-100: var(--acc-100);
+  --color-sky-200: var(--acc-200);
+  --color-sky-300: var(--acc-300);
+  --color-sky-400: var(--acc-400);
+  --color-sky-500: var(--acc-500);
+  --color-sky-600: var(--acc-600);
+  --color-sky-700: var(--acc-700);
+  --color-sky-800: var(--acc-800);
+  --color-sky-900: var(--acc-900);
+  --color-sky-950: var(--acc-950);
 
-  --color-accent: #7c5cf5;
-  --color-accent-strong: #6a44ea;
+  --color-accent: var(--acc-500);
+  --color-accent-strong: var(--acc-600);
 
   --shadow-card: 0 1px 2px rgb(16 19 28 / 0.06), 0 4px 14px -6px rgb(16 19 28 / 0.12);
+}
+
+
+/*
+ * Accent presets, chosen on the System page and applied as
+ * <html data-accent="…"> before first paint (public/theme-init.js).
+ * In every scale, white text on 500 and 600 (primary buttons) and 700 text
+ * on light surfaces meet WCAG AA; the dark theme uses 200/300 for text.
+ */
+:root,
+:root[data-accent="violet"] {
+  --acc-50: #f3f1ff; --acc-100: #e9e5ff; --acc-200: #d5cdff; --acc-300: #b7a8ff; --acc-400: #9a82fb;
+  --acc-500: #7552ee; --acc-600: #6340e0; --acc-700: #5233c4; --acc-800: #4b2ea6; --acc-900: #3c2884; --acc-950: #241650;
+}
+:root[data-accent="blue"] {
+  --acc-50: #eff6ff; --acc-100: #dbeafe; --acc-200: #bfdbfe; --acc-300: #93c5fd; --acc-400: #60a5fa;
+  --acc-500: #2563eb; --acc-600: #1d4ed8; --acc-700: #1e40af; --acc-800: #1e3a8a; --acc-900: #172554; --acc-950: #0f1a3d;
+}
+:root[data-accent="teal"] {
+  --acc-50: #f0fdfa; --acc-100: #ccfbf1; --acc-200: #99f6e4; --acc-300: #5eead4; --acc-400: #2dd4bf;
+  --acc-500: #0f766e; --acc-600: #115e59; --acc-700: #134e4a; --acc-800: #10403c; --acc-900: #0c312e; --acc-950: #062421;
+}
+:root[data-accent="green"] {
+  --acc-50: #f0fdf4; --acc-100: #dcfce7; --acc-200: #bbf7d0; --acc-300: #86efac; --acc-400: #4ade80;
+  --acc-500: #15803d; --acc-600: #166534; --acc-700: #14532d; --acc-800: #114527; --acc-900: #0c3a20; --acc-950: #052e16;
+}
+:root[data-accent="amber"] {
+  --acc-50: #fffbeb; --acc-100: #fef3c7; --acc-200: #fde68a; --acc-300: #fcd34d; --acc-400: #fbbf24;
+  --acc-500: #b45309; --acc-600: #92400e; --acc-700: #78350f; --acc-800: #5f2a0c; --acc-900: #4a210a; --acc-950: #2b1305;
+}
+:root[data-accent="rose"] {
+  --acc-50: #fff1f2; --acc-100: #ffe4e6; --acc-200: #fecdd3; --acc-300: #fda4af; --acc-400: #fb7185;
+  --acc-500: #e11d48; --acc-600: #be123c; --acc-700: #9f1239; --acc-800: #881337; --acc-900: #6b0f2c; --acc-950: #4c0519;
+}
+:root[data-accent="slate"] {
+  --acc-50: #f8fafc; --acc-100: #f1f5f9; --acc-200: #e2e8f0; --acc-300: #cbd5e1; --acc-400: #94a3b8;
+  --acc-500: #475569; --acc-600: #334155; --acc-700: #1e293b; --acc-800: #172033; --acc-900: #111827; --acc-950: #0b1120;
 }
 
 :root {
@@ -74,7 +112,7 @@ body {
 /* App background: a faint violet glow at the top, over the page colour. */
 .app-bg {
   background:
-    radial-gradient(1200px 400px at 70% -120px, rgb(124 92 245 / 0.10), transparent 70%),
+    radial-gradient(1200px 400px at 70% -120px, color-mix(in srgb, var(--acc-500) 10%, transparent), transparent 70%),
     var(--page);
 }
 
@@ -88,9 +126,9 @@ body {
 /* Inputs: accent ring on focus instead of the browser default. */
 :where(input, select, textarea):focus-visible {
   outline-offset: 0;
-  box-shadow: 0 0 0 3px rgb(124 92 245 / 0.25);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc-500) 25%, transparent);
 }
 
 ::selection {
-  background: rgb(124 92 245 / 0.35);
+  background: color-mix(in srgb, var(--acc-500) 35%, transparent);
 }
