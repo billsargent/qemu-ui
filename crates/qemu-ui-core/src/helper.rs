@@ -60,6 +60,47 @@ pub enum Request {
     ReleaseVmLimits {
         vm_id: String,
     },
+    /// What `[isolation]` enables (per-VM users, AppArmor).
+    IsolationStatus,
+    /// Linux (M6-05): start a VM's QEMU as that VM's own user. The helper
+    /// allocates the uid, grants it access to exactly `grants` and the VM's
+    /// directories, and runs `program args…` with that uid (and, when
+    /// configured, under the AppArmor profile).
+    SpawnVm {
+        vm_id: String,
+        program: String,
+        args: Vec<String>,
+        /// The VM's runtime dir (QMP/VNC sockets): handed to the VM user,
+        /// with access kept for the daemon user.
+        run_dir: String,
+        /// The VM's data dir (NVRAM, TPM state, logs).
+        vm_dir: String,
+        /// Append-only log for QEMU's stdout/stderr, inside `vm_dir`.
+        log: String,
+        /// Image files the VM may open.
+        #[serde(default)]
+        grants: Vec<FileGrant>,
+    },
+    /// Signal a QEMU the helper started as a VM user (the daemon cannot
+    /// signal another uid's process).
+    SignalVm {
+        vm_id: String,
+        pid: u32,
+        force: bool,
+    },
+    /// Withdraw a VM user's access once its QEMU has exited.
+    ReleaseVm {
+        vm_id: String,
+        #[serde(default)]
+        grants: Vec<FileGrant>,
+    },
+}
+
+/// An image file a VM user may open.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileGrant {
+    pub path: String,
+    pub writable: bool,
 }
 
 /// Where a tap goes.
@@ -113,6 +154,17 @@ pub enum Response {
         cgroup: String,
     },
     LimitsReleased,
+    Isolation {
+        vm_users: bool,
+        apparmor: bool,
+    },
+    VmSpawned {
+        pid: u32,
+        start_time: u64,
+        uid: u32,
+    },
+    VmSignalled,
+    VmReleased,
     Error {
         message: String,
     },
@@ -178,6 +230,81 @@ pub struct IsolationPolicy {
     /// Parent group under the cgroup v2 mount (default `qemu-ui`).
     #[serde(default)]
     pub cgroup_parent: Option<String>,
+    /// Run each VM's QEMU as its own uid from `vm_uid_base..+vm_uid_count`.
+    /// Off unless the admin enables it.
+    #[serde(default)]
+    pub vm_users: bool,
+    /// First uid of the per-VM range (default 200000). The range must not
+    /// overlap real accounts; the helper refuses uids that have one.
+    #[serde(default)]
+    pub vm_uid_base: Option<u32>,
+    /// Size of the range (default 1000).
+    #[serde(default)]
+    pub vm_uid_count: Option<u32>,
+    /// AppArmor profile to confine QEMU with (e.g. `qemu-ui-vm`), loaded
+    /// from `apparmor_profile_file` when it is not loaded yet. Off when
+    /// absent.
+    #[serde(default)]
+    pub apparmor_profile: Option<String>,
+    /// Profile source for `apparmor_parser -r`; default
+    /// `/etc/apparmor.d/qemu-ui-vm`.
+    #[serde(default)]
+    pub apparmor_profile_file: Option<String>,
+}
+
+pub const DEFAULT_VM_UID_BASE: u32 = 200_000;
+pub const DEFAULT_VM_UID_COUNT: u32 = 1000;
+
+impl IsolationPolicy {
+    /// The per-VM uid range, or why it is unusable.
+    pub fn uid_range(&self) -> Result<std::ops::Range<u32>, String> {
+        let base = self.vm_uid_base.unwrap_or(DEFAULT_VM_UID_BASE);
+        let count = self.vm_uid_count.unwrap_or(DEFAULT_VM_UID_COUNT);
+        if base < 1000 {
+            return Err("helper.toml: vm_uid_base must be at least 1000".into());
+        }
+        if count == 0 {
+            return Err("helper.toml: vm_uid_count must be at least 1".into());
+        }
+        let end = base
+            .checked_add(count)
+            .filter(|e| *e < u32::MAX - 1)
+            .ok_or("helper.toml: the vm uid range overflows")?;
+        Ok(base..end)
+    }
+}
+
+/// The AppArmor profile name, if it is one the helper will pass on.
+pub fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !name.starts_with('.')
+}
+
+/// Allocate a uid for `vm_id` given existing assignments: the VM's own if it
+/// has one, else the lowest free uid in `range` not in `taken_by_accounts`.
+pub fn allocate_vm_uid(
+    assigned: &std::collections::BTreeMap<String, u32>,
+    vm_id: &str,
+    range: std::ops::Range<u32>,
+    taken_by_accounts: &dyn Fn(u32) -> bool,
+) -> Result<u32, String> {
+    if let Some(uid) = assigned.get(vm_id) {
+        return Ok(*uid);
+    }
+    let used: std::collections::BTreeSet<u32> = assigned.values().copied().collect();
+    range
+        .clone()
+        .find(|u| !used.contains(u) && !taken_by_accounts(*u))
+        .ok_or_else(|| {
+            format!(
+                "no free uid left in {}..{}; raise vm_uid_count in helper.toml",
+                range.start, range.end
+            )
+        })
 }
 
 /// VM ids the helper accepts in cgroup names: what the daemon generates.
@@ -431,6 +558,73 @@ pub fn parse_lsblk(json: &str, by_id: &[(String, String)]) -> Result<Vec<HostDis
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vm_uids_are_stable_unique_and_skip_accounts() {
+        let policy = IsolationPolicy {
+            vm_users: true,
+            vm_uid_base: Some(5000),
+            vm_uid_count: Some(3),
+            ..Default::default()
+        };
+        let range = policy.uid_range().unwrap();
+        let mut assigned = std::collections::BTreeMap::new();
+        let account = |u: u32| u == 5000; // a real user already has 5000
+        let a = allocate_vm_uid(&assigned, "a", range.clone(), &account).unwrap();
+        assert_eq!(a, 5001);
+        assigned.insert("a".to_string(), a);
+        assert_eq!(
+            allocate_vm_uid(&assigned, "a", range.clone(), &account),
+            Ok(5001)
+        );
+        let b = allocate_vm_uid(&assigned, "b", range.clone(), &account).unwrap();
+        assert_eq!(b, 5002);
+        assigned.insert("b".to_string(), b);
+        assert!(
+            allocate_vm_uid(&assigned, "c", range, &account).is_err(),
+            "range full"
+        );
+
+        for bad in [
+            IsolationPolicy {
+                vm_uid_base: Some(0),
+                ..Default::default()
+            },
+            IsolationPolicy {
+                vm_uid_count: Some(0),
+                ..Default::default()
+            },
+            IsolationPolicy {
+                vm_uid_base: Some(u32::MAX - 2),
+                ..Default::default()
+            },
+        ] {
+            assert!(bad.uid_range().is_err(), "{bad:?}");
+        }
+        assert!(valid_profile_name("qemu-ui-vm"));
+        for bad in ["", ".hidden", "a/b", "x y", "unconfined;rm"] {
+            assert!(!valid_profile_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn spawn_requests_round_trip() {
+        let r = Request::SpawnVm {
+            vm_id: "v1".into(),
+            program: "/usr/bin/qemu-system-x86_64".into(),
+            args: vec!["-nodefaults".into()],
+            run_dir: "/run/qemu-ui/v1".into(),
+            vm_dir: "/var/lib/qemu-ui/vms/v1".into(),
+            log: "/var/lib/qemu-ui/vms/v1/logs/run-1.log".into(),
+            grants: vec![FileGrant {
+                path: "/pool/a.qcow2".into(),
+                writable: true,
+            }],
+        };
+        let j = serde_json::to_string(&r).unwrap();
+        assert!(j.contains(r#""op":"spawn_vm""#), "{j}");
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+    }
 
     // Synthetic fixtures shaped like real tool output (no real ids or serials).
     const WIN_DISKS: &str = r#"[

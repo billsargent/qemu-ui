@@ -44,8 +44,10 @@ are kept for 365 days or 200,000 entries; export as CSV or JSON.
 ## QEMU isolation
 
 - **Linux:** `-sandbox` when QEMU supports seccomp; per-VM cgroup v2 limits via
-  the privileged helper; an AppArmor template under `data/apparmor/`. Running
-  each VM as its own user is designed but not implemented yet.
+  the privileged helper; optionally each VM's QEMU as its own uid, with
+  access granted by ACL to only that VM's directories and images, and
+  under the AppArmor profile from `data/apparmor/` (`[isolation] vm_users`
+  and `apparmor_profile` in helper.toml).
 - **Windows:** per-VM job objects for memory and CPU limits; a low-privilege
   service account. Starting QEMU with a restricted token is not wired in yet.
   Windows isolation is weaker than Linux, and the [platform notes](platforms.md)

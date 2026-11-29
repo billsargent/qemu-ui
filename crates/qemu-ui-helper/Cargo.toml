@@ -27,5 +27,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 [lints]
 workspace = true
 
+[target."cfg(target_os = \"linux\")".dependencies]
+libc = "0.2"
+
 [target."cfg(windows)".dependencies]
 uds_windows = "1.2.1"
