@@ -214,12 +214,35 @@ local process can pre-create the job and keep control of it. The job is
 never kill-on-close, so VMs keep surviving daemon exit; the daemon holds
 its handle to change limits live.
 `qemu-ui-winsec` (the only crate allowed `unsafe`) wraps the Win32 calls.
-It can also run a process with a restricted token (privileges removed,
-Administrators deny-only); spawning QEMU that way needs the daemon's
-process code to move to `CreateProcessAsUserW` and is a follow-up. Under a
-service, a restricted child cannot open the service session's desktop (its
-ACL grants Administrators, which is deny-only) and fails with
-`STATUS_DLL_INIT_FAILED`, so that follow-up must give QEMU a desktop it can
-access (or a dedicated one) as well.
+
+A job memory limit caps QEMU's *commit charge*. Once QEMU cannot commit
+memory, the next thread it starts dies with `STATUS_STACK_OVERFLOW`
+(#154), and with TCG QEMU commits far more than guest RAM (its translation
+buffer). So a live change that lowers the limit below what QEMU already
+commits plus 128 MiB headroom is refused with the number to use instead;
+the job keeps its old limit.
+
+### Restricted QEMU (`--restricted-qemu`)
+
+With `--restricted-qemu` (or `QEMU_UI_RESTRICTED_QEMU=1`) the daemon starts
+QEMU with `CreateProcessAsUserW` and a restricted copy of its own token:
+every privilege but `SeChangeNotifyPrivilege` removed and Administrators
+deny-only. Only the log file's handle is inherited
+(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), and the process is detached exactly
+like the normal spawn. It is off by default.
+
+A restricted child must still open the window station and desktop of the
+daemon's session. Under a service those grant Administrators and SYSTEM;
+for an elevated account that access came only through Administrators, now
+deny-only, so the child would fail with `STATUS_DLL_INIT_FAILED`. Before the
+first restricted spawn the daemon therefore adds one entry to its *own*
+window station and desktop granting its *own* user SID (which the
+restricted token keeps). Nobody else gains access. Under the default
+`NT SERVICE\qemu-ui` virtual account this is not needed, but harmless.
+
+What a restricted QEMU can no longer do: anything that needs administrator
+rights or privileges. Physical disks are unaffected because they go
+through the helper's exports (M2-11), not QEMU. The file system still applies the token's user and groups, so
+image and pool folders need the same grants as for the service account.
 
 ## Out of scope here

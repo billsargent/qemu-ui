@@ -90,6 +90,8 @@ pub struct Supervisor {
     pub passt: Option<PathBuf>,
     /// `swtpm`, when installed: emulated TPMs need it (M7-07).
     pub swtpm: Option<PathBuf>,
+    /// Start QEMU with a restricted token (Windows, `--restricted-qemu`).
+    pub restricted_qemu: std::sync::atomic::AtomicBool,
     data_dir: PathBuf,
     run_root: PathBuf,
     events: broadcast::Sender<VmEvent>,
@@ -200,6 +202,7 @@ impl Supervisor {
                 }
                 p
             },
+            restricted_qemu: std::sync::atomic::AtomicBool::new(procs::restricted_qemu()),
             swtpm: {
                 let p = crate::swtpm::find_swtpm();
                 if let Some(p) = &p {
@@ -1378,8 +1381,13 @@ impl Supervisor {
                 return Err(OpError::Failed(e));
             }
         };
-        let (child, proc_id) = match procs::spawn_detached(&compiled.program, &compiled.args, &log)
-        {
+        let (child, proc_id) = match procs::spawn_qemu(
+            &compiled.program,
+            &compiled.args,
+            &log,
+            self.restricted_qemu
+                .load(std::sync::atomic::Ordering::Relaxed),
+        ) {
             Ok(x) => x,
             Err(e) => {
                 for (_, p) in &sidecars {
@@ -1433,12 +1441,7 @@ impl Supervisor {
         // Reap the child while we are its parent; report how it exited.
         let (exit_tx, exit_rx) = oneshot::channel::<String>();
         std::thread::spawn(move || {
-            let mut child = child;
-            let status = child
-                .wait()
-                .map(|s| s.to_string())
-                .unwrap_or_else(|e| e.to_string());
-            let _ = exit_tx.send(status);
+            let _ = exit_tx.send(child.wait_status());
         });
 
         match self

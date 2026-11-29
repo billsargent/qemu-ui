@@ -115,6 +115,11 @@ struct Args {
     #[arg(long, env = "QEMU_UI_TLS_KEY", requires = "tls_cert")]
     tls_key: Option<PathBuf>,
 
+    /// Windows: start QEMU with a restricted token (no administrator rights,
+    /// no privileges). Off by default; see docs/process-survival.md.
+    #[arg(long, env = "QEMU_UI_RESTRICTED_QEMU")]
+    restricted_qemu: bool,
+
     /// Run under the Windows service control manager (set by
     /// `qemu-ui service install`; not for interactive use).
     #[arg(long, hide = true)]
@@ -213,6 +218,12 @@ async fn serve(
         d.is_dir().then_some(d)
     });
     api_fetch::set_allow_private(args.allow_private_fetch);
+    if args.restricted_qemu {
+        if !cfg!(windows) {
+            anyhow::bail!("--restricted-qemu is Windows-only");
+        }
+        procs::set_restricted_qemu(true);
+    }
     let token = guard::load_or_create_token(&data_dir)?;
     let use_tls = server_config::want_tls(args.tls, args.listen).map_err(anyhow::Error::msg)?;
     server_config::set(server_config::ServerConfig { tls: use_tls });

@@ -51,6 +51,35 @@ mod imp_other {
     pub fn run_restricted(_command_line: &str) -> io::Result<u32> {
         unsupported()
     }
+
+    pub fn process_commit_bytes(_pid: u32) -> io::Result<u64> {
+        unsupported()
+    }
+
+    /// Restricted processes exist only on Windows.
+    pub struct RestrictedChild(());
+
+    impl RestrictedChild {
+        pub fn id(&self) -> u32 {
+            0
+        }
+        pub fn wait(&self) -> io::Result<u32> {
+            unsupported()
+        }
+    }
+
+    pub fn spawn_restricted(
+        _program: &str,
+        _args: &[String],
+        _log: &std::fs::File,
+        _breakaway: bool,
+    ) -> io::Result<RestrictedChild> {
+        unsupported()
+    }
+
+    pub fn grant_desktop_access() -> io::Result<()> {
+        unsupported()
+    }
 }
 #[cfg(not(windows))]
 pub use imp_other::*;
