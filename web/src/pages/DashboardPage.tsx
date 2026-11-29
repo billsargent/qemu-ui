@@ -84,10 +84,10 @@ function VmCard({ vm }: { vm: VmSummary }) {
           {vm.last_error}
         </p>
       )}
-      <div className="mt-auto flex items-center gap-1 pt-1">
+      <div className="mt-auto flex items-center gap-1.5 pt-1">
         <VmActions vm={vm} compact />
         {vm.has_vnc && (
-          <a href={`#/vms/${vm.id}/console`} className="ml-auto">
+          <a href={`#/vms/${vm.id}/console`} className="ml-auto shrink-0">
             <Button variant="secondary">Console</Button>
           </a>
         )}

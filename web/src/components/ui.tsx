@@ -134,6 +134,7 @@ export function Button({
   title,
   type = "button",
   icon,
+  iconOnly,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -144,6 +145,8 @@ export function Button({
   type?: "button" | "submit";
   /** Override the icon picked from the label; `null` for none. */
   icon?: LucideIcon | null;
+  /** Show only the icon; the label becomes the tooltip and accessible name. */
+  iconOnly?: boolean;
 }) {
   const label = labelOf(children);
   const Icon =
@@ -162,10 +165,18 @@ export function Button({
         ? "border border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
         : "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm shadow-sky-900/25 hover:from-sky-400 hover:to-sky-600 " +
           "disabled:from-zinc-200 disabled:to-zinc-200 disabled:text-zinc-500 dark:disabled:from-zinc-800 dark:disabled:to-zinc-800 dark:disabled:text-zinc-400";
+  const compact = iconOnly && !!Icon;
   return (
-    <button type={type} className={`${base} ${v}`} onClick={onClick} disabled={disabled} title={title}>
+    <button
+      type={type}
+      className={`${base} ${v} ${compact ? "w-7 justify-center px-0" : ""}`}
+      onClick={onClick}
+      disabled={disabled}
+      title={compact ? (title ? `${label ?? ""}: ${title}` : (label ?? undefined)) : title}
+      aria-label={compact ? (label ?? undefined) : undefined}
+    >
       {Icon && <Icon size={13} strokeWidth={2.2} className="shrink-0" />}
-      {children}
+      {!compact && children}
     </button>
   );
 }
