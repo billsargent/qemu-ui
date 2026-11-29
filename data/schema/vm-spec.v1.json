@@ -228,6 +228,13 @@
             "null"
           ]
         },
+        "engine": {
+          "description": "Preferred display engine id (`vnc:novnc`, `vnc:guacd`, …); `None` =\nthe default order. Each viewer can still pick another (M5-04).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "spice": {
           "default": false,
           "description": "Also serve SPICE on loopback for a native client (remote-viewer):\nUSB redirection and smoother video than VNC (M5-05).",

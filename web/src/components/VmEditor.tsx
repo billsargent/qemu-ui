@@ -695,6 +695,19 @@ export function VmEditor({
                 />
                 Native client (SPICE, for remote-viewer)
               </label>
+              <label className="flex items-center gap-2" title="The console engine viewers get first; each viewer can still switch">
+                Preferred console
+                <select
+                  className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
+                  value={spec.display.engine ?? ""}
+                  onChange={(e) => set({ display: { ...spec.display, engine: e.target.value || undefined } })}
+                >
+                  <option value="">Default (noVNC)</option>
+                  <option value="vnc:novnc">Browser (VNC, noVNC)</option>
+                  <option value="vnc:guacd">Browser (VNC via guacd)</option>
+                  <option value="spice:guacd">Browser (SPICE via guacd, experimental)</option>
+                </select>
+              </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={spec.input.usb_tablet} onChange={(e) => set({ input: { usb_tablet: e.target.checked } })} />
                 USB tablet (absolute pointer without guest tools)

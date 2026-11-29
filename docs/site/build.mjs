@@ -32,6 +32,7 @@ const NAV = [
   ["rules/README.md", "Validation rules"],
   ["process-survival.md", "Process survival"],
   ["operations.md", "Operations"],
+  ["guacd.md", "guacd display engines"],
   ["design/privileged-helper.md", "Privileged helper"],
 ];
 

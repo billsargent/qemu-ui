@@ -191,6 +191,7 @@ fn base_spec() -> VmSpec {
             virtio: None,
         }],
         display: DisplaySpec {
+            engine: None,
             device: Some("virtio-vga".into()),
             vnc: true,
             vdagent: false,

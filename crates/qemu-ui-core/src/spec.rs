@@ -347,11 +347,16 @@ pub struct DisplaySpec {
     /// USB redirection and smoother video than VNC (M5-05).
     #[serde(default)]
     pub spice: bool,
+    /// Preferred display engine id (`vnc:novnc`, `vnc:guacd`, …); `None` =
+    /// the default order. Each viewer can still pick another (M5-04).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 impl Default for DisplaySpec {
     fn default() -> Self {
         DisplaySpec {
+            engine: None,
             device: None,
             vnc: true,
             vdagent: false,

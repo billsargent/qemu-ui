@@ -4,6 +4,7 @@
 #
 #   scripts/bootstrap.sh            # install everything missing
 #   scripts/bootstrap.sh rust       # only one component: rust | cc | qemu | node-deps
+#   scripts/bootstrap.sh guacd      # optional guacd builds (Linux, or WSL on Windows)
 #   source scripts/env.sh           # put the project tools on PATH for this shell
 #
 # Works in Git Bash on Windows and in bash on Linux.
@@ -100,6 +101,26 @@ install_qemu() {
   "$TOOLS/qemu/qemu-img.exe" --version | head -1
 }
 
+# guacd (optional; M5-04): built from source with scripts/build-guacd.sh,
+# natively on Linux and inside WSL on Windows (guacd has no Windows build;
+# WSL needs networkingMode=mirrored). Build deps come from apt.
+install_guacd() {
+  local flavors=(vnc spice)
+  for f in "${flavors[@]}"; do
+    local dir="$TOOLS/guacd"; [[ $f == spice ]] && dir="$TOOLS/guacd-spice"
+    if [[ -f "$dir/sbin/guacd" ]]; then log "guacd ($f) present"; continue; fi
+    if [[ $OS == windows ]]; then
+      command -v wsl.exe >/dev/null || { log "guacd needs WSL on Windows; skipping"; return; }
+      local wroot wdir
+      wroot="$(wsl.exe wslpath -a "$(cygpath -m "$ROOT")" | tr -d '\r')"
+      wdir="$(wsl.exe wslpath -a "$(cygpath -m "$dir")" | tr -d '\r')"
+      MSYS_NO_PATHCONV=1 wsl.exe bash "$wroot/scripts/build-guacd.sh" "$wdir" "$f"
+    else
+      bash "$ROOT/scripts/build-guacd.sh" "$dir" "$f"
+    fi
+  done
+}
+
 install_node_deps() {
   command -v npm >/dev/null || { log "npm not found; install Node 20+ to build the web UI"; return; }
   (cd "$ROOT/web" && npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund)
@@ -111,6 +132,7 @@ case "$what" in
   cc) install_cc ;;
   qemu) install_qemu ;;
   node-deps) install_node_deps ;;
+  guacd) install_guacd ;;
   all) install_cc; install_rust; install_qemu; [[ -d "$ROOT/web" ]] && install_node_deps ;;
   *) echo "unknown component: $what" >&2; exit 2 ;;
 esac

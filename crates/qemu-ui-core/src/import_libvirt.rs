@@ -175,6 +175,7 @@ impl Lv {
             disks: res.disks,
             nics: res.nics,
             display: DisplaySpec {
+                engine: None,
                 device: res.display,
                 vnc: true,
                 vdagent: false,

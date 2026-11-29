@@ -169,7 +169,12 @@ impl DisplayEngine for SpiceNative {
 
 /// Every engine, preferred first.
 pub fn engines() -> Vec<Box<dyn DisplayEngine>> {
-    vec![Box::new(NoVnc), Box::new(SpiceNative)]
+    vec![
+        Box::new(NoVnc),
+        Box::new(crate::guacd::Guacd(crate::guacd::Flavor::Vnc)),
+        Box::new(crate::guacd::Guacd(crate::guacd::Flavor::Spice)),
+        Box::new(SpiceNative),
+    ]
 }
 
 fn engine(id: &str) -> Option<Box<dyn DisplayEngine>> {
@@ -186,7 +191,12 @@ fn current_spec(sv: &Supervisor, vm: &str) -> Result<VmSpec, ApiError> {
 
 pub fn display_info(app: &App, vm: &str) -> Result<DisplayInfo, ApiError> {
     let spec = current_spec(&app.supervisor, vm)?;
-    let engines = engines()
+    let mut list = engines();
+    // The VM's preferred engine first; the rest keep their order.
+    if let Some(p) = spec.display.engine.as_deref() {
+        list.sort_by_key(|e| e.id() != p);
+    }
+    let engines = list
         .iter()
         .map(|e| {
             let avail = e.available(&app.supervisor, vm, &spec);
@@ -326,7 +336,7 @@ mod tests {
         assert!(!NoVnc.capabilities(&spec).record);
         assert_eq!(
             engines().iter().map(|e| e.id()).collect::<Vec<_>>(),
-            ["vnc:novnc", "spice:native"]
+            ["vnc:novnc", "vnc:guacd", "spice:guacd", "spice:native"]
         );
     }
 }

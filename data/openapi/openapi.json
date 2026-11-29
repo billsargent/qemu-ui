@@ -246,6 +246,13 @@
               "null"
             ]
           },
+          "engine": {
+            "description": "Preferred display engine id (`vnc:novnc`, `vnc:guacd`, …); `None` =\nthe default order. Each viewer can still pick another (M5-04).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "spice": {
             "default": false,
             "description": "Also serve SPICE on loopback for a native client (remote-viewer):\nUSB redirection and smoother video than VNC (M5-05).",
@@ -5064,6 +5071,48 @@
         "summary": "Detach a USB device",
         "tags": [
           "Devices"
+        ]
+      }
+    },
+    "/ws/guac/{flavor}/{id}": {
+      "get": {
+        "operationId": "get_ws_guac_flavor_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flavor",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "On failure, a JSON error"
+          }
+        },
+        "summary": "Guacamole protocol via guacd, VNC or SPICE (needs a ticket)",
+        "tags": [
+          "Consoles"
         ]
       }
     },

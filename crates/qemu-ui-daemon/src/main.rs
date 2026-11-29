@@ -22,6 +22,7 @@ mod auth;
 mod consoles;
 mod discovery;
 mod display;
+mod guacd;
 mod guard;
 mod guest_net;
 mod helper_client;
@@ -274,6 +275,7 @@ async fn serve(
             .await?;
         }
     }
+    crate::guacd::stop_servers().await;
     Ok(())
 }
 
