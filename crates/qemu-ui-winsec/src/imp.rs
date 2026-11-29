@@ -19,9 +19,9 @@ use windows_sys::Win32::System::JobObjects::{
     QueryInformationJobObject, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess, INFINITE,
-    OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
-    STARTUPINFOW, WaitForSingleObject,
+    CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcess,
+    OpenProcessToken, PROCESS_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    WaitForSingleObject,
 };
 
 use windows_sys::Win32::System::ProcessStatus::{
@@ -273,48 +273,29 @@ fn restricted_token() -> io::Result<Handle> {
     Ok(Handle(restricted))
 }
 
-/// Run `command_line` with a restricted token (no admin rights, no
+/// Run `command_line` through `cmd.exe` with a restricted token (no admin rights, no
 /// privileges), wait for it, and return its exit code. Used to check that
 /// restricted spawning works on this host; QEMU is started with
 /// [`spawn_restricted`].
 pub fn run_restricted(command_line: &str) -> io::Result<u32> {
-    grant_desktop_access()?;
-    let token = restricted_token()?;
-    let mut cmd = wide(command_line);
-    // SAFETY: zeroed STARTUPINFOW with its size set is the documented
-    // minimal initialisation.
-    let mut si: STARTUPINFOW = unsafe { zeroed() };
-    si.cb = size_of::<STARTUPINFOW>() as u32;
-    // SAFETY: out-struct filled by the API.
-    let mut pi: PROCESS_INFORMATION = unsafe { zeroed() };
-    // SAFETY: the token is a restricted copy of our own primary token (so no
-    // SeAssignPrimaryToken privilege is needed); `cmd` is a writable
-    // NUL-terminated buffer as the API requires; no handles are inherited.
-    ok(unsafe {
-        CreateProcessAsUserW(
-            token.0,
-            null(),
-            cmd.as_mut_ptr(),
-            null(),
-            null(),
-            0,
-            CREATE_NO_WINDOW,
-            null(),
-            null(),
-            &si,
-            &mut pi,
-        )
-    })?;
-    let process = Handle(pi.hProcess);
-    let _thread = Handle(pi.hThread);
-    // SAFETY: waiting on and querying a process handle we own.
-    if unsafe { WaitForSingleObject(process.0, INFINITE) } != WAIT_OBJECT_0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut code = 0u32;
-    // SAFETY: as above.
-    ok(unsafe { GetExitCodeProcess(process.0, &mut code) })?;
-    Ok(code)
+    // Same path as QEMU: detached (no console), so no console host has to
+    // start under the restricted token. `cmd.exe` runs `command_line`;
+    // output is discarded.
+    let nul = std::fs::OpenOptions::new().write(true).open("NUL")?;
+    let cmd = cmd_exe();
+    spawn_raw_restricted(
+        &cmd,
+        &format!("\"{cmd}\" /d /c {command_line}"),
+        &nul,
+        false,
+    )?
+    .wait()
+}
+
+/// `%SystemRoot%\System32\cmd.exe`.
+fn cmd_exe() -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{root}\System32\cmd.exe")
 }
 
 // ------------------------------------------------------- restricted spawning
@@ -518,12 +499,22 @@ pub fn spawn_restricted(
     log: &std::fs::File,
     breakaway: bool,
 ) -> io::Result<RestrictedChild> {
+    spawn_raw_restricted(program, &command_line(program, args), log, breakaway)
+}
+
+/// [`spawn_restricted`] with a ready-made command line.
+fn spawn_raw_restricted(
+    program: &str,
+    command_line: &str,
+    log: &std::fs::File,
+    breakaway: bool,
+) -> io::Result<RestrictedChild> {
     use std::os::windows::io::AsRawHandle;
 
     grant_desktop_access()?;
     let token = restricted_token()?;
     let app = wide(program);
-    let mut cmd = wide(&command_line(program, args));
+    let mut cmd = wide(command_line);
 
     // An inheritable duplicate of the log handle, closed after the spawn.
     let mut out: HANDLE = null_mut();
@@ -653,10 +644,10 @@ mod tests {
     fn restricted_process_runs() {
         // Holds in service sessions too: grant_desktop_access gives the
         // restricted token a desktop it can open (else 0xC0000142).
-        assert_eq!(run_restricted("cmd /c exit 7").unwrap(), 7);
+        assert_eq!(run_restricted("exit 7").unwrap(), 7);
         // `net session` needs administrator rights, which the restricted
         // token drops even when this test runs elevated.
-        assert_ne!(run_restricted("cmd /c net session >nul 2>&1").unwrap(), 0);
+        assert_ne!(run_restricted("net session >nul 2>&1").unwrap(), 0);
     }
 
     #[test]
@@ -664,7 +655,7 @@ mod tests {
         let log = std::env::temp_dir().join(format!("qui-winsec-{}.log", std::process::id()));
         let f = std::fs::File::create(&log).unwrap();
         let args = ["/c", "echo out& echo err 1>&2& exit 3"].map(String::from);
-        let child = spawn_restricted(r"C:\Windows\System32\cmd.exe", &args, &f, false).unwrap();
+        let child = spawn_restricted(&cmd_exe(), &args, &f, false).unwrap();
         assert!(child.id() > 0);
         assert_eq!(child.wait().unwrap(), 3);
         drop(f);
