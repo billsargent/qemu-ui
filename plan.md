@@ -171,7 +171,7 @@ scripts/             bootstrap.sh, env.sh, dev helpers
 | API types | Rust structs → OpenAPI (`utoipa`) → generated TS client | One source of truth; no hand-written Zod drift. |
 | Frontend | React 19 + TS + Vite, TanStack Router/Query, shadcn/ui | |
 | State | SQLite (WAL) + files for images, logs, run dirs | One DB file to back up. |
-| Display | noVNC via our WS proxy (v1); guacd engine deferred (spike M0-15) | §8 |
+| Display | noVNC via our WS proxy (v1); optional guacd engines (M5-04, SPICE experimental) | §8 |
 | Serial | xterm.js ↔ chardev socket | Non-negotiable fallback console. |
 
 ### 3.5 Project-local toolchain (new)
@@ -347,7 +347,7 @@ Console controls render from `EngineCaps`: absent, not broken.
 | Engine | Status |
 |---|---|
 | `vnc:novnc` — noVNC over our WS proxy | default, M1 |
-| `spice:guac` / `vnc:guac` — guacd | **Deferred** by spike M0-15 (docs/spikes/m0-15-guacd.md): no released guacd speaks SPICE and guacd has no native Windows build. Revisit when a guacamole-server release ships GUACAMOLE-261 |
+| `vnc:guacd` / `spice:guacd` — guacd | M5-04 (docs/guacd.md): optional; guacd on loopback, run natively on Linux and in WSL (mirrored networking) on Windows. `spice:guacd` is experimental until a guacamole-server release ships GUACAMOLE-261 (spike M0-15) |
 | `spice:native` — `.vv` handoff to remote-viewer | M5; the honest answer for USB redirection and video |
 
 ### 8.2 VNC path (M1)
@@ -588,7 +588,7 @@ by the probe (probe wins), consumed by the UI (reasons) and by CI (assertions).
 | VFIO passthrough | `native` | `impossible` |
 | QMP + serial over AF_UNIX sockets | `native` | `native` (spike M0-14; Windows client bridges a blocking socket) |
 | VNC over unix socket | `native` | `degraded` — loopback TCP + per-run password |
-| guacd engine | `needs-setup` — deferred (M0-15): VNC-only via a system guacd; no released SPICE | `needs-setup` — deferred (M0-15): no native guacd; WSL2/containers only |
+| guacd engine | `needs-setup` — `scripts/bootstrap.sh guacd` or a system guacd; SPICE only with the experimental build | `needs-setup` — runs the Linux build in WSL; needs mirrored networking |
 | Lifecycle, blockdev disks, snapshots, VNC console, serial, all target archs | `native` | `native` |
 
 ### 14.1 Spike M0-14 result: monitor and console transports on Windows
@@ -631,7 +631,7 @@ CI runs the golden corpus on **both** Windows and Linux; ledger claims are asser
 | # | Question | Decision |
 |---|---|---|
 | 6 | Process layout | One daemon + privileged helper (§3.1) |
-| 7 | guacd distribution | Deferred by spike M0-15; if revived, detect a system guacd (Linux) and guide setup, no bundling |
+| 7 | guacd distribution | Built from pinned sources into `.tools/` by `scripts/bootstrap.sh guacd` (WSL on Windows); a system guacd is used on Linux; never bundled in releases |
 | 8 | QEMU distribution | Use installed QEMU *and* project/app-local managed copies side by side; Windows dev builds use `.tools/qemu` |
 | 9 | Default image location | First-run proposes app-data pool, user can choose another |
 | 10 | "VM as a link" | Plan now (blockdev + overlays from M1/M2); feature itself in backlog |

@@ -372,7 +372,7 @@ struct Connection {
 
 /// VNC authentication: DES-encrypt the challenge with the password, each
 /// key byte bit-reversed (RFB 3.8 §7.2.2).
-fn vnc_auth_response(password: &str, challenge: &[u8; 16]) -> [u8; 16] {
+pub(crate) fn vnc_auth_response(password: &str, challenge: &[u8; 16]) -> [u8; 16] {
     use des::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
     let mut key = [0u8; 8];
     for (k, b) in key.iter_mut().zip(password.bytes()) {

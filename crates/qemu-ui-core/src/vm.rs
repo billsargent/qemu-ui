@@ -303,6 +303,7 @@ pub fn default_spec_on(
             .into_iter()
             .collect(),
         display: DisplaySpec {
+            engine: None,
             device: pick(&[
                 "virtio-vga",
                 "virtio-gpu-pci",

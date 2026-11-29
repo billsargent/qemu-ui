@@ -1343,6 +1343,7 @@ impl Importer {
             disks: self.disks,
             nics: self.nics,
             display: DisplaySpec {
+                engine: None,
                 device,
                 vnc: true,
                 vdagent: false,

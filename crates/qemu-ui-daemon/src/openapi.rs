@@ -380,6 +380,12 @@ pub const OPS: &[Op] = &[
     ),
     op(
         "get",
+        "/ws/guac/{flavor}/{id}",
+        "Consoles",
+        "Guacamole protocol via guacd, VNC or SPICE (needs a ticket)",
+    ),
+    op(
+        "get",
         "/vms/{id}/display",
         "Consoles",
         "Display engines and viewers",

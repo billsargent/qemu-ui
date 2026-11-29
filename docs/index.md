@@ -25,6 +25,8 @@ process. The web UI and the CLI (`qemu-ui`) talk to it over the same HTTP API.
 - [Operations](operations.md): QEMU upgrades, host sleep, full disks, log rotation.
 - [Privileged helper](design/privileged-helper.md): the small root/admin
   helper and its fixed request set.
-- [Spike: guacd](spikes/m0-15-guacd.md): why the guacd display engine is deferred.
+- [guacd display engines](guacd.md): VNC and experimental SPICE through guacd,
+  including WSL on Windows.
+- [Spike: guacd](spikes/m0-15-guacd.md): the original evaluation of guacd.
 
 The full specification and roadmap is `plan.md` in the repository.

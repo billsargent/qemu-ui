@@ -128,7 +128,8 @@ pub fn router(app: Arc<App>, web_dir: Option<PathBuf>) -> Router {
         .with_state(app.clone());
     let router = Router::new()
         .nest("/api/v1", api)
-        .merge(crate::consoles::ws_routes().with_state(app));
+        .merge(crate::consoles::ws_routes().with_state(app.clone()))
+        .merge(crate::guacd::ws_routes().with_state(app));
     let router = match web_dir {
         Some(dir) if dir.join("index.html").is_file() => {
             let index = dir.join("index.html");

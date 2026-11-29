@@ -58,9 +58,9 @@ pub(crate) struct Ticket {
     kind: ConsoleKind,
     expires: Instant,
     /// Watch-only viewer.
-    read_only: bool,
+    pub(crate) read_only: bool,
     /// The viewer this ticket admits (VNC).
-    viewer: u64,
+    pub(crate) viewer: u64,
 }
 
 /// One person watching a VM's display.
@@ -188,7 +188,7 @@ impl Consoles {
     }
 
     /// A viewer connected. The first one able to type gets control.
-    fn join(&self, vm_id: &str, t: &Ticket) {
+    pub(crate) fn join(&self, vm_id: &str, t: &Ticket) {
         let mut sessions = self.sessions.lock().unwrap();
         let s = sessions.entry(vm_id.to_string()).or_default();
         s.next_label += 1;
@@ -208,7 +208,7 @@ impl Consoles {
 
     /// A viewer left. Control passes to the longest-connected viewer who can
     /// type, so a session is never stuck with nobody at the keyboard.
-    fn leave(&self, vm_id: &str, viewer: u64) {
+    pub(crate) fn leave(&self, vm_id: &str, viewer: u64) {
         let mut sessions = self.sessions.lock().unwrap();
         let Some(s) = sessions.get_mut(vm_id) else {
             return;
@@ -241,7 +241,7 @@ impl Consoles {
     }
 
     /// Account for one input message; returns whether to forward it.
-    fn admit_input(&self, vm_id: &str, viewer: u64) -> bool {
+    pub(crate) fn admit_input(&self, vm_id: &str, viewer: u64) -> bool {
         let mut sessions = self.sessions.lock().unwrap();
         let Some(s) = sessions.get_mut(vm_id) else {
             return false;
@@ -265,7 +265,7 @@ impl Consoles {
     }
 
     /// Why this viewer must disconnect now, if it must.
-    fn must_close(&self, vm_id: &str, viewer: u64) -> Option<String> {
+    pub(crate) fn must_close(&self, vm_id: &str, viewer: u64) -> Option<String> {
         let idle = self.idle_timeout();
         let sessions = self.sessions.lock().unwrap();
         let v = sessions
@@ -405,7 +405,7 @@ fn ticket_protocol(headers: &HeaderMap) -> Option<String> {
         .map(String::from)
 }
 
-fn authorize(
+pub(crate) fn authorize(
     app: &App,
     headers: &HeaderMap,
     id: &str,
@@ -571,7 +571,7 @@ async fn pump_vnc(
     }
 }
 
-async fn close_with(mut socket: WebSocket, reason: &str) {
+pub(crate) async fn close_with(mut socket: WebSocket, reason: &str) {
     let _ = socket
         .send(Message::Close(Some(CloseFrame {
             code: 1011,

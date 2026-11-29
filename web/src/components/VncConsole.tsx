@@ -6,6 +6,19 @@ import { onVmEvent } from "../api/events";
 import type { ConsolePresence } from "../api/generated/ConsolePresence";
 import type { DisplayInfo } from "../api/generated/DisplayInfo";
 import { Badge, Button } from "./ui";
+import { GuacConsole } from "./GuacConsole";
+
+/** Engines that stream into this page (the rest are handoffs). */
+const STREAMING = ["vnc:novnc", "vnc:guacd", "spice:guacd"];
+const isGuac = (id: string | undefined) => !!id && id.endsWith(":guacd");
+const pickKey = (vm: string) => `qui-engine-${vm}`;
+function storedPick(vm: string): string | null {
+  try {
+    return window.localStorage.getItem(pickKey(vm));
+  } catch {
+    return null;
+  }
+}
 
 type Status = "connecting" | "connected" | "disconnected" | "error";
 
@@ -48,9 +61,20 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
     enabled: running,
   });
   usePresenceUpdates(vmId);
-  // This view embeds the VNC engine; other engines are offered as links.
-  const engine = display.data?.engines.find((e) => e.available && e.id.startsWith("vnc:")) ?? null;
-  const others = display.data?.engines.filter((e) => e.available && e !== engine) ?? [];
+  // Streaming engines play here: this viewer's pick, else the VM's
+  // preferred order (the daemon lists it first). Handoffs are links.
+  const [pick, setPick] = useState<string | null>(() => storedPick(vmId));
+  const streaming = display.data?.engines.filter((e) => e.available && STREAMING.includes(e.id)) ?? [];
+  const engine = streaming.find((e) => e.id === pick) ?? streaming[0] ?? null;
+  const others = display.data?.engines.filter((e) => e.available && !STREAMING.includes(e.id)) ?? [];
+  const choose = (id: string) => {
+    setPick(id);
+    try {
+      window.localStorage.setItem(pickKey(vmId), id);
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
   const caps = engine?.caps;
   const presence = display.data?.presence;
   const me = presence?.viewers.find((v) => v.id === viewerId);
@@ -79,7 +103,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
   });
 
   useEffect(() => {
-    if (!running || !target.current || !engineId) return;
+    if (!running || !target.current || !engineId || isGuac(engineId)) return;
     let cancelled = false;
     setStatus("connecting");
     setMessage("");
@@ -163,6 +187,77 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
     );
   }
 
+  const picker =
+    streaming.length > 1 ? (
+      <select
+        className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
+        title="Console engine for this browser"
+        value={engine?.id ?? ""}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {streaming.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.label}
+          </option>
+        ))}
+      </select>
+    ) : null;
+  const presenceBar = caps?.take_control && presence && presence.viewers.length > 0 && (
+    <div className="flex flex-wrap items-center gap-1 text-xs" data-testid="console-presence">
+      <span className="text-zinc-500">Viewers:</span>
+      {presence.viewers.map((v) => (
+        <Badge key={v.id} tone={v.controlling ? "green" : "zinc"} title={v.controlling ? "Has control" : v.read_only ? "Watch only" : "Watching"}>
+          {v.label}
+          {v.id === viewerId ? " (you)" : ""}
+          {v.controlling ? " · control" : v.read_only ? " · watch-only" : ""}
+        </Badge>
+      ))}
+      {me && !controlling && !me.read_only && (
+        <Button onClick={() => takeControl.mutate()} disabled={takeControl.isPending}>
+          Take control
+        </Button>
+      )}
+      {me && !controlling && <span className="text-zinc-500">Your keyboard and mouse are not sent to the VM.</span>}
+      {takeControl.error && <span className="text-rose-600">{takeControl.error.message}</span>}
+    </div>
+  );
+  if (engine && isGuac(engine.id)) {
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-2">
+        <GuacConsole
+          key={engine.id}
+          vmId={vmId}
+          engine={engine}
+          watchOnly={watchOnly}
+          controlling={controlling}
+          onViewer={setViewerId}
+          toolbar={
+            <>
+              {caps?.screenshot && (
+                <a className="rounded px-2.5 py-1 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800" href={api.screenshotUrl(vmId)} target="_blank" rel="noreferrer">
+                  Screenshot
+                </a>
+              )}
+              {others.map((e) => (
+                <Button key={e.id} variant="ghost" title={e.label} onClick={() => openOther.mutate(e.id)}>
+                  {e.id === "spice:native" ? "Open in remote-viewer" : e.label}
+                </Button>
+              ))}
+              {caps?.view_only && (
+                <label className="ml-1 flex items-center gap-1" title="Join without the ability to type or click">
+                  <input type="checkbox" checked={watchOnly} onChange={(e) => setWatchOnly(e.target.checked)} />
+                  Watch only
+                </label>
+              )}
+              {picker}
+            </>
+          }
+        />
+        {presenceBar}
+      </div>
+    );
+  }
+
   const keysEnabled = controlling && status === "connected";
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
@@ -221,6 +316,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
             Watch only
           </label>
         )}
+        {picker}
         {status !== "connected" && status !== "connecting" && (
           <Button onClick={() => setAttempt((a) => a + 1)}>Reconnect</Button>
         )}
@@ -229,25 +325,7 @@ export function VncConsole({ vmId, running }: { vmId: string; running: boolean }
           <span className="ml-2 text-rose-600">{(toggleRecording.error ?? openOther.error)?.message}</span>
         )}
       </div>
-      {caps?.take_control && presence && presence.viewers.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 text-xs" data-testid="console-presence">
-          <span className="text-zinc-500">Viewers:</span>
-          {presence.viewers.map((v) => (
-            <Badge key={v.id} tone={v.controlling ? "green" : "zinc"} title={v.controlling ? "Has control" : v.read_only ? "Watch only" : "Watching"}>
-              {v.label}
-              {v.id === viewerId ? " (you)" : ""}
-              {v.controlling ? " · control" : v.read_only ? " · watch-only" : ""}
-            </Badge>
-          ))}
-          {me && !controlling && !me.read_only && (
-            <Button onClick={() => takeControl.mutate()} disabled={takeControl.isPending}>
-              Take control
-            </Button>
-          )}
-          {me && !controlling && <span className="text-zinc-500">Your keyboard and mouse are not sent to the VM.</span>}
-          {takeControl.error && <span className="text-rose-600">{takeControl.error.message}</span>}
-        </div>
-      )}
+      {presenceBar}
       <div ref={target} className="min-h-96 flex-1 overflow-hidden rounded bg-zinc-950" />
     </div>
   );
