@@ -1,8 +1,9 @@
+import { HardDrive } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { PoolSummary } from "../api/generated/PoolSummary";
-import { Badge, Button, Card, Field, inputCls } from "../components/ui";
+import { Badge, Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 import { navigate } from "../router";
 import { Uploader } from "../components/Uploader";
 import { BackupsPanel } from "../components/Backups";
@@ -27,7 +28,7 @@ export default function StoragePage({ pool, image }: { pool?: string; image?: st
   const current = pool ?? "default";
   return (
     <div className="max-w-7xl space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight">Storage</h1>
+      <PageHeader icon={HardDrive} title="Storage" />
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {pools.data?.map((p) => <PoolCard key={p.name} p={p} selected={p.name === current} />)}
         <AddPool />

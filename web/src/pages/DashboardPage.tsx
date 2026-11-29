@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { VmSummary } from "../api/generated/VmSummary";
-import { Badge, Button, EmptyState } from "../components/ui";
-import { Plus, Server } from "lucide-react";
+import { Badge, Button, EmptyState, PageHeader, StatTile } from "../components/ui";
+import { Activity, Cpu, Gauge, Server, Square } from "lucide-react";
 import { AccelBadge, StateBadge, VmActions, explainPause, useUptime } from "../components/vm";
 import { VmThumbnail } from "../components/Screens";
 
@@ -10,16 +10,14 @@ export default function DashboardPage() {
   const vms = useQuery({ queryKey: ["vms"], queryFn: api.vms });
   return (
     <div className="max-w-7xl space-y-6">
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Virtual machines</h1>
+      <PageHeader icon={Server} title="Virtual machines">
         <div className="ml-auto">
           <a href="#/vms/new">
-            <Button>
-              <Plus size={14} /> New VM
-            </Button>
+            <Button>New VM</Button>
           </a>
         </div>
-      </div>
+      </PageHeader>
+      {vms.data && vms.data.length > 0 && <Summary vms={vms.data} />}
       {vms.isPending ? (
         <p className="text-sm text-zinc-500">Loading…</p>
       ) : vms.isError ? (
@@ -37,6 +35,22 @@ export default function DashboardPage() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Stat tiles: how many VMs run, and the host's hardware accelerator. */
+function Summary({ vms }: { vms: VmSummary[] }) {
+  const caps = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities });
+  const running = vms.filter((v) => v.state === "running" || v.state === "paused").length;
+  const accel =
+    caps.data?.caps?.binaries.flatMap((b) => b.accels).find((a) => a.available && a.hardware)?.name ?? "TCG only";
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatTile icon={Activity} label="Running" value={running} tone="green" />
+      <StatTile icon={Square} label="Stopped" value={vms.length - running} />
+      <StatTile icon={Cpu} label="Total VMs" value={vms.length} tone="blue" />
+      <StatTile icon={Gauge} label="Accelerator" value={accel} tone={accel === "TCG only" ? "amber" : "green"} />
     </div>
   );
 }
@@ -74,7 +88,7 @@ function VmCard({ vm }: { vm: VmSummary }) {
         <VmActions vm={vm} compact />
         {vm.has_vnc && (
           <a href={`#/vms/${vm.id}/console`} className="ml-auto">
-            <Button variant="ghost">Console</Button>
+            <Button variant="secondary">Console</Button>
           </a>
         )}
       </div>

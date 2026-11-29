@@ -42,7 +42,7 @@ export function VmThumbnail({ vm }: { vm: VmSummary }) {
     <a
       ref={ref}
       href={`#/vms/${vm.id}/${vm.has_vnc ? "console" : "overview"}`}
-      className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-950"
+      className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-zinc-950 text-xs text-zinc-400 shadow-inner ring-1 ring-inset ring-zinc-900/10 transition group-hover:ring-sky-500/40 dark:ring-white/10"
     >
       {live && visible && !failed ? (
         <img

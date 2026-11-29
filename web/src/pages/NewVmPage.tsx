@@ -1,3 +1,4 @@
+import { SquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
@@ -5,7 +6,7 @@ import type { VmSpec } from "../api/generated/VmSpec";
 import { VmEditor } from "../components/VmEditor";
 import { ImportCard } from "../components/ImportExport";
 import { TemplateGallery, type TemplateChoice } from "../components/TemplateGallery";
-import { Button, Card, Field, inputCls } from "../components/ui";
+import { Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 import { navigate } from "../router";
 
 /** The plan's notes, the new disk's size and, when needed, consent to go without a TPM. */
@@ -121,7 +122,7 @@ export default function NewVmPage() {
 
   return (
     <div className="max-w-7xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">New virtual machine</h1>
+      <PageHeader icon={SquarePlus} title="New virtual machine" />
       {choice ? (
         <TemplatePanel
           choice={choice}

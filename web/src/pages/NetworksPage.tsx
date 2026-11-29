@@ -1,10 +1,11 @@
+import { Network } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { NetworkConfig } from "../api/generated/NetworkConfig";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { HostNetInfo } from "../api/generated/HostNetInfo";
-import { Badge, Button, Card, Field, inputCls } from "../components/ui";
+import { Badge, Button, Card, Field, inputCls, PageHeader } from "../components/ui";
 
 /** What each kind of network does, for the picker and the list. */
 export const NETWORK_KINDS: {
@@ -294,7 +295,7 @@ export default function NetworksPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Networks</h1>
+      <PageHeader icon={Network} title="Networks" />
       <Card title="Networks">
         <p className="mb-3 text-xs text-zinc-500">
           Named networks that VM NICs attach to. A NIC can also use its own private NAT without a network object.

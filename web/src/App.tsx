@@ -58,7 +58,7 @@ function Shell() {
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-sky-400 to-sky-700 text-white shadow-md shadow-sky-900/30">
             <Cpu size={17} strokeWidth={2.2} />
           </span>
-          <span className="font-mono text-lg font-semibold tracking-tight">qemu-ui</span>
+          <span className="font-mono text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">qemu<span className="text-sky-600 dark:text-sky-300">-</span>ui</span>
         </a>
         <ul className="space-y-1 text-sm">
           {nav.map((n) => (

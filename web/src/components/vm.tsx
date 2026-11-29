@@ -82,7 +82,7 @@ export function VmActions({ vm, compact }: { vm: VmSummary; compact?: boolean })
   const act = (a: VmAction) => () => m.mutate(a);
   const s = vm.state;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1.5">
       {(s === "stopped" || s === "crashed") && (
         <Button onClick={act("start")} disabled={busy}>
           {busy ? "Starting…" : "Start"}

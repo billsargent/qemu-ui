@@ -1,10 +1,14 @@
 import type { ReactNode } from "react";
+import {
+  Camera, Check, Circle, Copy, Download, Eraser, Eye, Keyboard, LogOut, Maximize, Monitor, Pause, Pencil, Play,
+  Plus, Power, RefreshCw, RotateCcw, Save, Square, Trash2, Undo2, Upload, X, Zap, type LucideIcon,
+} from "lucide-react";
 import type { ParityStatus } from "../api/generated/ParityStatus";
 
 export function Card({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-card dark:border-zinc-800 dark:bg-zinc-900/80">
-      <header className="flex items-center justify-between border-b border-zinc-200 bg-gradient-to-b from-zinc-50 to-white px-4 py-2.5 dark:border-zinc-800 dark:from-zinc-800/40 dark:to-zinc-900/0">
+    <section className="overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-b from-white to-zinc-50/60 shadow-card dark:border-zinc-800 dark:from-zinc-900 dark:to-zinc-900/70">
+      <header className="flex items-center justify-between border-b border-zinc-200 relative bg-gradient-to-r from-sky-500/[0.07] via-transparent to-transparent px-4 py-2.5 dark:border-zinc-800 dark:from-sky-500/10">
         <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
         {actions}
       </header>
@@ -68,6 +72,60 @@ export function ParityBadge({ status }: { status: ParityStatus }) {
   return <Badge tone={PARITY_TONE[status]}>{status}</Badge>;
 }
 
+/**
+ * Icons for common action labels, so every button with that label gets the
+ * same icon without each call site importing one. Checked by prefix, so
+ * "Starting…" matches "Start".
+ */
+const LABEL_ICONS: [string, LucideIcon][] = [
+  ["Force stop", Zap],
+  ["Shut down", Power],
+  ["Suspend", Save],
+  ["Pause", Pause],
+  ["Resum", Play],
+  ["Start", Play],
+  ["Reset", RotateCcw],
+  ["Console", Monitor],
+  ["Copy", Copy],
+  ["Edit", Pencil],
+  ["Delete", Trash2],
+  ["Remove", Trash2],
+  ["Discard", Eraser],
+  ["Log out", LogOut],
+  ["Rescan", RefreshCw],
+  ["Refresh", RefreshCw],
+  ["Revert", Undo2],
+  ["Screenshot", Camera],
+  ["Record", Circle],
+  ["Stop recording", Square],
+  ["Fullscreen", Maximize],
+  ["Ctrl+Alt", Keyboard],
+  ["Download", Download],
+  ["Export", Download],
+  ["Import", Upload],
+  ["Upload", Upload],
+  ["Save", Check],
+  ["Apply", Check],
+  ["Check with QEMU", Check],
+  ["Cancel", X],
+  ["Close", X],
+  ["Watch", Eye],
+  ["Create", Plus],
+  ["Add", Plus],
+  ["New", Plus],
+];
+
+/** Labels whose action is destructive; shown in the danger style. */
+const DANGER = ["Force stop", "Delete", "Remove", "Discard"];
+
+function labelOf(children: ReactNode): string | null {
+  if (typeof children === "string") return children;
+  if (Array.isArray(children) && children.every((c) => typeof c === "string")) return children.join("");
+  return null;
+}
+
+export type ButtonVariant = "default" | "ghost" | "secondary" | "danger";
+
 export function Button({
   children,
   onClick,
@@ -75,31 +133,80 @@ export function Button({
   variant = "default",
   title,
   type = "button",
+  icon,
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
-  variant?: "default" | "ghost" | "danger";
+  /** default: accent; secondary: accent tint; ghost: outline; danger: red. */
+  variant?: ButtonVariant;
   title?: string;
   type?: "button" | "submit";
+  /** Override the icon picked from the label; `null` for none. */
+  icon?: LucideIcon | null;
 }) {
+  const label = labelOf(children);
+  const Icon =
+    icon === null ? null : (icon ?? (label ? LABEL_ICONS.find(([k]) => label.startsWith(k))?.[1] : undefined));
+  const danger = variant === "danger" || (variant === "ghost" && !!label && DANGER.some((d) => label.startsWith(d)));
   const base =
-    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-  const v =
-    variant === "ghost"
-      ? "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-      : variant === "danger"
-        ? "bg-rose-600 text-white shadow-sm hover:bg-rose-500"
-        : "bg-accent text-white shadow-sm shadow-sky-900/20 hover:bg-accent-strong";
+    "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-all " +
+    "disabled:cursor-not-allowed disabled:shadow-none";
+  const v = danger
+    ? variant === "danger"
+      ? "bg-rose-600 text-white shadow-sm hover:bg-rose-500 disabled:bg-zinc-200 disabled:text-zinc-500 dark:disabled:bg-zinc-800"
+      : "border border-rose-300 bg-white text-rose-700 hover:border-rose-400 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-500/5 dark:text-rose-300 dark:hover:bg-rose-500/15"
+    : variant === "ghost"
+      ? "border border-zinc-300 bg-white text-zinc-700 shadow-sm hover:border-zinc-400 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
+      : variant === "secondary"
+        ? "border border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
+        : "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm shadow-sky-900/25 hover:from-sky-400 hover:to-sky-600 " +
+          "disabled:from-zinc-200 disabled:to-zinc-200 disabled:text-zinc-500 dark:disabled:from-zinc-800 dark:disabled:to-zinc-800 dark:disabled:text-zinc-400";
   return (
     <button type={type} className={`${base} ${v}`} onClick={onClick} disabled={disabled} title={title}>
+      {Icon && <Icon size={13} strokeWidth={2.2} className="shrink-0" />}
       {children}
     </button>
   );
 }
 
+/** A row of related buttons. */
+export function ButtonGroup({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-1.5">{children}</div>;
+}
+
+/** A small stat tile for summary rows. */
+export function StatTile({ icon: Icon, label, value, tone = "zinc" }: { icon: LucideIcon; label: string; value: ReactNode; tone?: Tone }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-card dark:border-zinc-800 dark:bg-zinc-900/80">
+      <div className={`grid h-9 w-9 place-items-center rounded-lg ring-1 ring-inset ${TONES[tone]}`}>
+        <Icon size={18} />
+      </div>
+      <div className="min-w-0">
+        <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{label}</div>
+        <div className="truncate text-lg font-semibold tracking-tight">{value}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Page title with an icon. */
+export function PageHeader({ icon: Icon, title, children }: { icon: LucideIcon; title: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <span className="grid h-9 w-9 place-items-center rounded-lg bg-sky-500/15 text-sky-600 ring-1 ring-inset ring-sky-500/25 dark:text-sky-300">
+        <Icon size={18} />
+      </span>
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      {children}
+    </div>
+  );
+}
+
 export const inputCls =
-  "rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm shadow-sm transition-colors focus:border-sky-500 dark:border-zinc-700 dark:bg-zinc-950/60 disabled:opacity-50";
+  "min-h-8 rounded-md border border-zinc-300 bg-zinc-50 px-2.5 py-1 text-sm shadow-inner shadow-zinc-900/[0.03] transition-colors " +
+  "hover:border-zinc-400 focus:border-sky-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950/70 dark:hover:border-zinc-600 dark:focus:bg-zinc-950 " +
+  "disabled:cursor-not-allowed disabled:opacity-60";
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (

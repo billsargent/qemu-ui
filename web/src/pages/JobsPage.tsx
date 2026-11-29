@@ -1,9 +1,10 @@
+import { ListChecks } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Job } from "../api/generated/Job";
 import type { JobStatus } from "../api/generated/JobStatus";
-import { Badge, Button, Card } from "../components/ui";
+import { Badge, Button, Card, PageHeader } from "../components/ui";
 
 const TONE: Record<JobStatus, "green" | "amber" | "red" | "zinc" | "blue"> = {
   queued: "zinc",
@@ -67,7 +68,7 @@ export default function JobsPage() {
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs });
   return (
     <div className="max-w-5xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
+      <PageHeader icon={ListChecks} title="Jobs" />
       <Card title="Recent jobs">
         {jobs.isPending ? (
           <p className="text-sm text-zinc-500">Loading…</p>
