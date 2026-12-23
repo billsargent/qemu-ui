@@ -13,6 +13,7 @@ mod api_limits;
 mod api_nics;
 mod api_rules;
 mod api_snapshots;
+mod api_stats;
 mod api_storage;
 mod api_templates;
 mod api_upload;
@@ -213,6 +214,8 @@ async fn serve(
     tokio::spawn(supervisor.clone().autostart_all());
     // Host sleep and log rotation (X-02).
     tokio::spawn(supervisor.clone().housekeeping());
+    // Resource samples for sparklines, kept in memory.
+    tokio::spawn(supervisor.clone().sample_stats());
 
     let web_dir = args.web_dir.or_else(|| {
         let d = std::env::current_dir().ok()?.join("web").join("dist");

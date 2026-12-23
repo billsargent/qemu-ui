@@ -296,6 +296,18 @@ pub const OPS: &[Op] = &[
         "Run a raw QMP command (expert mode, admin only)",
     ),
     op("get", "/events", "VMs", "Server-sent events for all VMs"),
+    op(
+        "get",
+        "/stats",
+        "VMs",
+        "Recent CPU, memory, disk and network samples of every running VM",
+    ),
+    op(
+        "get",
+        "/vms/{id}/stats",
+        "VMs",
+        "Recent CPU, memory, disk and network samples of one VM",
+    ),
     // Devices
     op(
         "post",

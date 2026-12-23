@@ -2,6 +2,7 @@
 // (cargo test -p qemu-ui-core writes them to ./generated).
 import type { CapabilitiesResponse } from "./generated/CapabilitiesResponse";
 import type { CompileResponse } from "./generated/CompileResponse";
+import type { VmStats } from "./generated/VmStats";
 import type { DeviceProperty } from "./generated/DeviceProperty";
 import type { DiskBusSupport } from "./generated/DiskBusSupport";
 import type { DiskChange } from "./generated/DiskChange";
@@ -203,6 +204,8 @@ export const api = {
   vms: () => request<VmSummary[]>("/vms"),
   vm: (id: string) => request<VmDetail>(`/vms/${id}`),
   vmEvents: (id: string) => request<VmEvent[]>(`/vms/${id}/events`),
+  stats: () => request<VmStats[]>("/stats"),
+  vmStats: (id: string) => request<VmStats>(`/vms/${id}/stats`),
   createVm: (spec: VmSpec) => post<VmDetail>("/vms", { spec }),
   templates: () => request<TemplateInfo[]>("/templates"),
   planTemplate: (id: string, arch: string, name: string, withDrivers: boolean) =>
