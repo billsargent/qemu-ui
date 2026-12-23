@@ -193,13 +193,15 @@ cgroups = true
 ### Per-VM users
 
 Off unless the administrator enables it; needs a system-installed QEMU
-(root-owned, writable only by root) and the `acl` package (`setfacl`):
+(root-owned, writable only by root), the `acl` package (`setfacl`) and
+util-linux `setpriv`:
 
 ```toml
 [isolation]
 vm_users = true
 # vm_uid_base = 200000          # first uid of the per-VM range
 # vm_uid_count = 1000           # uids already used by an account are skipped
+# vm_groups = ["kvm"]           # supplementary groups QEMU keeps (default: kvm if it exists)
 # apparmor_profile = "qemu-ui-vm"            # confine QEMU (optional)
 # apparmor_profile_file = "/etc/apparmor.d/qemu-ui-vm"
 ```
@@ -225,11 +227,14 @@ grants }` instead of starting QEMU itself:
   directory (NVRAM) are granted one by one, new ones inherit the defaults.
 - Checks: both directories end in the VM id and belong to the daemon user;
   every path is absolute and canonical (no symlink, no `..`); grants are
-  regular files owned by the daemon user; the log is an existing
+  regular files; directories above them that the daemon does not own must
+  already be searchable by others; the log is an existing
   daemon-owned file inside the VM's directory, opened without following
   symlinks and re-checked after opening (owner, single link); the program
   is a root-owned `qemu-system-*` that only root can modify.
-- QEMU runs with the VM's uid and gid and no supplementary groups, in its
+- QEMU runs with the VM's uid and gid and only the `vm_groups`
+  supplementary groups (by default `kvm` when the host has it, since
+  `/dev/kvm` is often `0660 root:kvm`), set by util-linux `setpriv`, in its
   own process group, under `aa-exec -p <profile>` when an AppArmor profile
   is configured and AppArmor is enabled (the profile is loaded with
   `apparmor_parser -r` the first time it is needed).
@@ -239,9 +244,52 @@ grants }` instead of starting QEMU itself:
   way a reattached VM's are.
 - `release_vm { vm_id, grants }` removes the image ACL entries when the run
   ends; the run directory is deleted by the daemon as before.
-- Backing files of each disk are granted read-only; images outside pools
-  and passthrough host disks reach QEMU as before (NBD exports are sockets
-  in the helper's directory).
+- What is granted: each disk image (read-only for read-only disks and
+  CD-ROMs), its backing files read-only (wherever they live, also outside
+  pools), files already in the VM's directory, and host files named in
+  expert passthrough options (`-drive file=`, `-blockdev …filename=`,
+  `-cdrom`, `-hda`…`-hdd`, `-fda`, `-pflash`, `-kernel`, `-initrd`, `-dtb`,
+  `-bios`, `-device loader,file=`, `-fw_cfg file=`), read-only when the
+  option says so. Name passthrough files by their real path: the grant is
+  made on the canonical path. NBD exports of host disks are sockets in the
+  helper's directory and need no grant.
+- Only the daemon user's files get an ACL entry. Another user's file is
+  never changed: it is used as it is when the VM user may already open it
+  (owned by that VM's uid, e.g. a log QEMU created on an earlier run, or
+  readable — and for writable use, writable — by others, like a shared ISO
+  in a world-readable directory), and the start is refused otherwise with
+  "… is not owned by the daemon user, so it cannot be granted to the VM's
+  user". Change the file's owner to the daemon user (or, for read-only
+  use, make it readable by others) to use it.
+- QEMU starts with umask 007 (through `/bin/sh -c 'umask 007 && exec
+  "$0" "$@"'`, so the helper needs no `unsafe`): `bind()` applies the
+  umask on top of the run directory's default ACL, and the usual 022 would
+  mask the daemon's `w` on the QMP and VNC sockets.
+- The entries on the VM's directories and the `x` entries on parent
+  directories stay after the run (the VM keeps its uid); image entries are
+  removed file by file, skipping files that are gone or not the daemon's.
+
+#### Testing on a real host
+
+`scripts/vm-users-smoke.sh` runs the whole path for real and is what the
+`Per-VM users (root)` CI job runs: the helper as root with `vm_users = true`
+(a temporary helper.toml), the daemon as the invoking user (umask 077, as
+the service unit), and a small TCG VM (`QEMU_UI_SMOKE_KVM=1`: KVM, with the
+daemon given the `kvm` group) with a pool disk on a backing file and passthrough disks outside pools.
+It checks that QEMU runs as the VM's uid with only the `kvm` group, the
+VM's uid cannot read the daemon's database, the daemon still drives QMP and
+connects to the VNC socket, every image carries the VM uid's ACL entry
+(backing file and read-only drives `r--`), another user's world-readable
+file is used unchanged, stop and force-stop go through `signal_vm`, the
+grants are gone after each exit, and a root-only passthrough file is
+refused. It needs Linux, passwordless `sudo`, `qemu-system-x86_64`,
+`qemu-img`, `setfacl`/`getfacl`, `setpriv`, `jq`, `curl` and `python3`, and `/tmp` on
+a file system with POSIX ACLs:
+
+```sh
+cargo build -p qemu-ui-helper -p qemu-ui-daemon
+scripts/vm-users-smoke.sh target/debug
+```
 
 ### LSM profiles
 

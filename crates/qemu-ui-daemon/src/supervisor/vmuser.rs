@@ -1,7 +1,8 @@
 //! Per-VM users (M6-05, Linux): when the helper's `[isolation] vm_users`
 //! is on, QEMU is started by the helper as the VM's own uid, with access to
 //! the VM's directories and exactly the images its disks use (including
-//! their backing chains). The daemon cannot signal another uid's process,
+//! their backing chains) and the host files its passthrough options name.
+//! The daemon cannot signal another uid's process,
 //! so stopping such a QEMU goes through the helper too.
 
 use std::collections::HashMap;
@@ -46,6 +47,16 @@ impl Supervisor {
                         add(path_str(&p), false);
                     }
                 }
+            }
+        }
+        // Host files named in expert passthrough options. The helper grants
+        // those of the daemon user and refuses others the VM user cannot
+        // already open; paths that do not exist are left to QEMU to report.
+        for g in qemu_ui_core::helper::passthrough_files(&spec.passthrough) {
+            if let Ok(p) = std::fs::canonicalize(&g.path)
+                && p.is_file()
+            {
+                add(path_str(&p), g.writable);
             }
         }
         // Files already in the VM's directory (UEFI NVRAM): new ones get the

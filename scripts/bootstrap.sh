@@ -18,7 +18,7 @@ mkdir -p "$DL"
 # Pinned versions. Bump deliberately, in a commit.
 RUST_TOOLCHAIN="stable"
 W64DEVKIT_VERSION="2.11.0"
-QEMU_WIN_BUILD="20260811"          # https://qemu.weilnetz.de/w64/
+QEMU_WIN_BUILD="20261218"          # https://qemu.weilnetz.de/w64/
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) OS=windows ;;

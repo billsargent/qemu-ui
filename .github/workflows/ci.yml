@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf virtiofsd passt
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf virtiofsd passt acl
 
       - name: Cache project-local QEMU (Windows)
         if: runner.os == 'Windows'
@@ -56,6 +56,35 @@ jobs:
       - name: Generated TypeScript types are up to date
         shell: bash
         run: git diff --exit-code -- web/src/api/generated
+
+  helper-aarch64:
+    name: Helper (aarch64 check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      # Type-checks the libc constants and per-arch code; no linker needed.
+      - run: cargo check -p qemu-ui-helper --all-targets --target aarch64-unknown-linux-gnu
+
+  vm-users:
+    name: Per-VM users (root)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU and ACL tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils acl jq
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p qemu-ui-helper -p qemu-ui-daemon
+      # The helper runs as root (the runner has passwordless sudo), the
+      # daemon as the runner user. /tmp must support POSIX ACLs (ext4 on
+      # the hosted runners).
+      - run: timeout 900 scripts/vm-users-smoke.sh target/debug
 
   lint-matrix:
     name: Lint matrix (${{ matrix.os }})
