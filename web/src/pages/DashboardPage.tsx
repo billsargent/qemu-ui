@@ -5,6 +5,7 @@ import { Badge, Button, EmptyState, PageHeader, StatTile } from "../components/u
 import { Activity, Cpu, Gauge, Server, Square } from "lucide-react";
 import { AccelBadge, StateBadge, VmActions, explainPause, useUptime } from "../components/vm";
 import { VmThumbnail } from "../components/Screens";
+import { VmSparklines } from "../components/ResourceGraphs";
 
 export default function DashboardPage() {
   const vms = useQuery({ queryKey: ["vms"], queryFn: api.vms });
@@ -67,6 +68,7 @@ function VmCard({ vm }: { vm: VmSummary }) {
         <span className="ml-auto font-mono text-xs text-zinc-500">{vm.arch}</span>
       </div>
       <VmThumbnail vm={vm} />
+      <VmSparklines vm={vm} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
         {vm.state !== "stopped" && <AccelBadge accel={vm.accel} />}
         {uptime && <span>up {uptime}</span>}

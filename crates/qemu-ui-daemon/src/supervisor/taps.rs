@@ -148,6 +148,16 @@ impl Supervisor {
         }
     }
 
+    /// The helper-created taps of a VM's current run, in creation order.
+    pub(super) fn recorded_taps(&self, vm_id: &str) -> Vec<String> {
+        self.store
+            .get_kv(&format!("{HOST_TAPS_KEY}{vm_id}"))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
     /// Delete a VM's helper-created taps (its run ended or failed to start).
     pub(super) fn release_taps(&self, vm_id: &str) {
         let key = format!("{HOST_TAPS_KEY}{vm_id}");

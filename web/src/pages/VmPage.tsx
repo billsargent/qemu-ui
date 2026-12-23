@@ -17,6 +17,7 @@ import { ExportCard } from "../components/ImportExport";
 import { BackupCard } from "../components/Backups";
 import { DisplayCard } from "../components/Screens";
 import { QmpConsole } from "../components/QmpConsole";
+import { ResourceCard } from "../components/ResourceGraphs";
 import { AccelBadge, StateBadge, VmActions, explainPause, useUptime } from "../components/vm";
 import { navigate } from "../router";
 
@@ -118,6 +119,11 @@ function Overview({ d }: { d: VmDetail }) {
               <pre className="text-xs whitespace-pre-wrap text-rose-600">{s.last_error}</pre>
             )}
           </Card>
+        </div>
+      )}
+      {(s.state === "running" || s.state === "paused") && (
+        <div className="lg:col-span-2">
+          <ResourceCard vm={s} />
         </div>
       )}
       <AutostartCard s={s} />

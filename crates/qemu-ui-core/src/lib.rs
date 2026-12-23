@@ -35,6 +35,7 @@ pub mod rules;
 pub mod security;
 pub mod snapshot;
 pub mod spec;
+pub mod stats;
 pub mod storage;
 pub mod structural;
 pub mod templates;

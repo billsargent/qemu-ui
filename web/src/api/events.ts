@@ -43,6 +43,8 @@ export function useLiveInvalidation() {
   useEffect(
     () =>
       onVmEvent((ev) => {
+        // Resource samples every few seconds: handled by the stats store.
+        if (ev.kind === "stats") return;
         if (ev.kind === "job") {
           qc.invalidateQueries({ queryKey: ["jobs"] });
           const status = (ev.data as { status?: string }).status;

@@ -45,6 +45,7 @@ mod nics;
 mod ops;
 mod rules;
 mod snapshots;
+mod stats;
 mod suspend;
 mod taps;
 mod vmuser;
@@ -112,6 +113,8 @@ pub struct Supervisor {
     /// Ourselves, for spawning restarts from `finish`; set by
     /// `start_background`.
     me: std::sync::OnceLock<std::sync::Weak<Supervisor>>,
+    /// Recent resource samples of running VMs, in memory only.
+    stats: stats::StatsStore,
 }
 
 /// How `clone_vm` copies writable disks.
@@ -235,6 +238,7 @@ impl Supervisor {
             autostart_policy: Mutex::default(),
             restarts: Mutex::default(),
             me: std::sync::OnceLock::new(),
+            stats: stats::StatsStore::default(),
         }))
     }
 

@@ -40,3 +40,22 @@ Per VM, under its data directory:
 - `logs/run-<time>.log`: QEMU's own output for each run, plus helper logs
   (`swtpm`, `virtiofsd`, `passt`) with the same prefix. The newest 10 runs are
   kept, within 64 MiB.
+
+## Resource graphs
+
+Running VMs show CPU, memory, disk and network sparklines on the dashboard and
+larger graphs on the VM's **Overview** tab. The daemon samples every 2 seconds
+and keeps the last 5 minutes per VM in memory only; nothing is written to the
+database, and a VM's samples are dropped when its run ends. The same data is at
+`GET /api/v1/stats` and `GET /api/v1/vms/{id}/stats`, and new samples arrive as
+`stats` events on `/api/v1/events`.
+
+- **CPU** is the QEMU process's CPU time on the host, in percent of one core
+  (a VM with four busy vCPUs reads about 400%).
+- **Memory** is the QEMU process's resident memory on the host, which includes
+  QEMU's own overhead and only the guest RAM the guest has touched.
+- **Disk** is guest reads and writes over all drives, from QEMU's block
+  statistics.
+- **Network** needs host-side counters: QEMU does not report NIC byte counts.
+  It is measured on Linux for VMs whose NICs are all on bridged or host-only
+  (tap) networks, and shown as not measured otherwise.

@@ -2984,6 +2984,30 @@
         ]
       }
     },
+    "/api/v1/stats": {
+      "get": {
+        "operationId": "get_stats",
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "On failure, a JSON error"
+          }
+        },
+        "summary": "Recent CPU, memory, disk and network samples of every running VM",
+        "tags": [
+          "VMs"
+        ]
+      }
+    },
     "/api/v1/templates": {
       "get": {
         "operationId": "get_templates",
@@ -4961,6 +4985,40 @@
         "summary": "Revert to a snapshot",
         "tags": [
           "Snapshots"
+        ]
+      }
+    },
+    "/api/v1/vms/{id}/stats": {
+      "get": {
+        "operationId": "get_vms_id_stats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "On failure, a JSON error"
+          }
+        },
+        "summary": "Recent CPU, memory, disk and network samples of one VM",
+        "tags": [
+          "VMs"
         ]
       }
     },
