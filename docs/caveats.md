@@ -16,8 +16,8 @@ Things that do not work, or work less well than you might expect. The
 ## Security
 
 - qemu-ui is root-equivalent; see the [security model](security.md).
-- Per-VM users on Linux and restricted-token QEMU on Windows are not
-  implemented yet.
+- Per-VM users on Linux are off by default (`[isolation] vm_users` in
+  helper.toml); restricted-token QEMU on Windows is not implemented yet.
 
 ## Storage and snapshots
 

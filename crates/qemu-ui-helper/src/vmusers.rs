@@ -9,9 +9,15 @@
 //!   daemon user, and get `u:<vm>:rwx` plus default entries for both the VM
 //!   and the daemon user, so sockets and files QEMU creates stay usable by
 //!   the daemon.
-//! - each grant is a regular file owned by the daemon user, with no
-//!   symlink anywhere in its path; its parent directories owned by the
-//!   daemon get `u:<vm>:x` so the VM can reach it.
+//! - each grant is a regular file with no symlink anywhere in its path; its
+//!   parent directories owned by the daemon get `u:<vm>:x` so the VM can
+//!   reach it, any others must already be searchable. Files of the daemon
+//!   user get an ACL entry; another user's file is never changed: it is
+//!   used as it is when others may already open it that way (a shared,
+//!   world-readable ISO) and refused otherwise.
+//! - QEMU starts with umask 007: `bind()` applies the umask on top of the
+//!   run directory's default ACL, and 022 would leave the daemon unable to
+//!   connect to the QMP and VNC sockets.
 //! - the program is a root-owned `qemu-system-*` that only root can modify,
 //!   so a daemon cannot substitute its own binary.
 //! - the log is an existing, daemon-owned regular file inside `vm_dir`,
@@ -43,14 +49,32 @@ pub enum Kind {
 pub struct Meta {
     pub uid: u32,
     pub kind: Kind,
+    /// Permission bits (`mode & 0o7777`).
+    pub mode: u32,
+}
+
+impl Meta {
     /// Group or others may write it.
-    pub writable_by_others: bool,
+    pub fn writable_by_others(&self) -> bool {
+        self.mode & 0o022 != 0
+    }
+}
+
+/// How the VM user gets at a requested file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Access {
+    /// The daemon's file: an ACL entry for the VM user (writable or not).
+    Grant(PathBuf, bool),
+    /// Another user's file that others may already open as needed.
+    AsIs(PathBuf),
 }
 
 /// A fully checked spawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub uid: u32,
+    /// Supplementary groups QEMU keeps (e.g. `kvm` for `/dev/kvm`).
+    pub groups: Vec<u32>,
     pub program: PathBuf,
     pub args: Vec<String>,
     pub log: PathBuf,
@@ -62,6 +86,8 @@ pub trait Host: Send + Sync {
     fn linux(&self) -> bool;
     /// A real account (passwd entry) has this uid.
     fn account_exists(&self, uid: u32) -> bool;
+    /// The gid of a group (from /etc/group).
+    fn group_gid(&self, name: &str) -> Option<u32>;
     fn meta(&self, p: &Path) -> Result<Meta>;
     fn canonical(&self, p: &Path) -> Result<PathBuf>;
     /// `setfacl args` on exactly the object at `p`, which must still be a
@@ -181,16 +207,62 @@ impl VmUsers {
             bail!("'{p}' is not this VM's directory");
         }
         self.owned_by(&path, daemon, Kind::Dir)?;
+        self.reachable(&path, daemon)?;
         Ok(path)
     }
 
-    fn checked_grants(&self, grants: &[FileGrant], daemon: u32) -> Result<Vec<(PathBuf, bool)>> {
+    /// Every directory above `p` the VM user must pass through: those of
+    /// the daemon get `x`; any other must already be searchable by others.
+    fn reachable(&self, p: &Path, daemon: u32) -> Result<()> {
+        for a in p.ancestors().skip(1).filter(|a| a.parent().is_some()) {
+            let m = self.host.meta(a)?;
+            if m.uid != daemon && m.mode & 0o001 == 0 {
+                bail!(
+                    "the VM's user cannot reach '{}': '{}' is not searchable by others and does not belong to the daemon user",
+                    p.display(),
+                    a.display()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Check each requested file. Files of the daemon user are granted;
+    /// a file of another user is never changed: it is used as it is when it
+    /// is the VM user's own (logs QEMU created in the VM's directory on an
+    /// earlier run) or others may already open it that way, and refused
+    /// otherwise.
+    fn checked_grants(
+        &self,
+        grants: &[FileGrant],
+        daemon: u32,
+        vm_uid: Option<u32>,
+    ) -> Result<Vec<Access>> {
         grants
             .iter()
             .map(|g| {
                 let p = self.exact(&g.path)?;
-                self.owned_by(&p, daemon, Kind::File)?;
-                Ok((p, g.writable))
+                let m = self.host.meta(&p)?;
+                if m.kind != Kind::File {
+                    bail!("'{}' is not a regular file", p.display());
+                }
+                self.reachable(&p, daemon)?;
+                if m.uid == daemon {
+                    return Ok(Access::Grant(p, g.writable));
+                }
+                let need = if g.writable { 0o006 } else { 0o004 };
+                if Some(m.uid) == vm_uid || m.mode & need == need {
+                    return Ok(Access::AsIs(p));
+                }
+                bail!(
+                    "'{}' is not owned by the daemon user, so it cannot be granted to the VM's user; make the daemon user its owner{}",
+                    p.display(),
+                    if g.writable {
+                        ""
+                    } else {
+                        " or make it readable by others"
+                    }
+                )
             })
             .collect()
     }
@@ -219,12 +291,31 @@ impl VmUsers {
             bail!("'{p}' is not a QEMU system emulator");
         }
         let m = self.host.meta(&path)?;
-        if m.kind != Kind::File || m.uid != 0 || m.writable_by_others {
+        if m.kind != Kind::File || m.uid != 0 || m.writable_by_others() {
             bail!(
                 "'{p}' must be a root-owned file only root can modify; per-VM users need a system-installed QEMU"
             );
         }
         Ok(path)
+    }
+
+    /// `vm_groups` as gids; by default `kvm` when the host has it.
+    fn groups(&self, policy: &IsolationPolicy) -> Result<Vec<u32>> {
+        let gids: Vec<u32> = match &policy.vm_groups {
+            None => self.host.group_gid("kvm").into_iter().collect(),
+            Some(names) => names
+                .iter()
+                .map(|n| {
+                    self.host
+                        .group_gid(n)
+                        .with_context(|| format!("helper.toml: vm_groups: no group '{n}'"))
+                })
+                .collect::<Result<_>>()?,
+        };
+        if gids.contains(&0) {
+            bail!("helper.toml: vm_groups must not include the root group");
+        }
+        Ok(gids)
     }
 
     /// Check everything, grant access and start QEMU as the VM's user.
@@ -253,7 +344,7 @@ impl VmUsers {
             bail!("the log must be inside the VM's directory");
         }
         self.owned_by(&log, daemon, Kind::File)?;
-        let files = self.checked_grants(grants, daemon)?;
+        let files = self.checked_grants(grants, daemon, self.uid_of(vm_id))?;
         let apparmor = match &policy.apparmor_profile {
             Some(p) if !valid_profile_name(p) => bail!("helper.toml: invalid apparmor_profile"),
             Some(p) if self.host.apparmor_enabled() => {
@@ -270,10 +361,13 @@ impl VmUsers {
             }
             _ => None,
         };
+        let groups = self.groups(policy)?;
         let uid = self.allocate(policy, vm_id)?;
         let vm = format!("u:{uid}");
         let rwx = format!("{vm}:rwx");
-        let defaults = format!("{vm}:rwx,u:{daemon}:rwx");
+        // `o::---`: what QEMU creates (logs) stays private even where the
+        // directories are readable by others.
+        let defaults = format!("{vm}:rwx,u:{daemon}:rwx,o::---");
         // No recursive grants: existing files the VM needs (NVRAM) come as
         // explicit grants, new ones inherit the default entries.
         let x = format!("{vm}:x");
@@ -285,10 +379,16 @@ impl VmUsers {
                 self.host.acl(&["-m", &x], &parent, Kind::Dir, daemon)?;
             }
         }
-        for (file, writable) in &files {
-            let perm = if *writable { "rw" } else { "r" };
-            self.host
-                .acl(&["-m", &format!("{vm}:{perm}")], file, Kind::File, daemon)?;
+        for access in &files {
+            let file = match access {
+                Access::Grant(file, writable) => {
+                    let perm = if *writable { "rw" } else { "r" };
+                    self.host
+                        .acl(&["-m", &format!("{vm}:{perm}")], file, Kind::File, daemon)?;
+                    file
+                }
+                Access::AsIs(file) => file,
+            };
             for parent in self.daemon_parents(file, daemon) {
                 self.host.acl(&["-m", &x], &parent, Kind::Dir, daemon)?;
             }
@@ -296,6 +396,7 @@ impl VmUsers {
         let pid = self.host.spawn(
             &Plan {
                 uid,
+                groups,
                 program,
                 args: args.to_vec(),
                 log,
@@ -337,9 +438,27 @@ impl VmUsers {
         let (Some(uid), Some(daemon)) = (self.uid_of(vm_id), daemon) else {
             return Ok(());
         };
+        // Best effort, file by file: one image deleted or replaced since
+        // the start must not keep the others granted.
         let entry = format!("u:{uid}");
-        for (file, _) in self.checked_grants(grants, daemon)? {
-            self.host.acl(&["-x", &entry], &file, Kind::File, daemon)?;
+        let mut failed = Vec::new();
+        for g in grants {
+            let Ok(file) = self.exact(&g.path) else {
+                continue; // gone, or now a symlink: nothing of ours to remove
+            };
+            if !self
+                .host
+                .meta(&file)
+                .is_ok_and(|m| m.kind == Kind::File && m.uid == daemon)
+            {
+                continue; // never granted: not the daemon's file
+            }
+            if let Err(e) = self.host.acl(&["-x", &entry], &file, Kind::File, daemon) {
+                failed.push(format!("{e:#}"));
+            }
+        }
+        if !failed.is_empty() {
+            bail!("{}", failed.join("; "));
         }
         Ok(())
     }
@@ -362,6 +481,16 @@ impl Host for HostOps {
         })
     }
 
+    fn group_gid(&self, name: &str) -> Option<u32> {
+        std::fs::read_to_string("/etc/group")
+            .ok()?
+            .lines()
+            .find_map(|l| {
+                let mut f = l.split(':');
+                (f.next()? == name).then(|| f.nth(1)?.parse().ok())?
+            })
+    }
+
     #[cfg(unix)]
     fn meta(&self, p: &Path) -> Result<Meta> {
         use std::os::unix::fs::MetadataExt;
@@ -376,7 +505,7 @@ impl Host for HostOps {
         Ok(Meta {
             uid: m.uid(),
             kind,
-            writable_by_others: m.mode() & 0o022 != 0,
+            mode: m.mode() & 0o7777,
         })
     }
 
@@ -508,18 +637,36 @@ impl Host for HostOps {
         if !m.file_type().is_file() || m.uid() != daemon_uid || m.nlink() != 1 {
             bail!("the log file changed while it was being opened");
         }
-        let mut cmd = match &plan.apparmor {
-            Some(profile) => {
-                let mut c = std::process::Command::new("aa-exec");
-                c.args(["-p", profile, "--"]).arg(&plan.program);
-                c
-            }
-            None => std::process::Command::new(&plan.program),
-        };
-        // `uid` also clears supplementary groups before exec.
+        // setpriv (util-linux) sets the uid, gid and supplementary groups:
+        // std can set the uid and gid but only clears the groups, and QEMU
+        // may need `kvm` for /dev/kvm. Dropping from root to another uid
+        // also drops every capability.
+        //
+        // Then /bin/sh sets umask 007 and execs QEMU (no unsafe pre_exec):
+        // bind() applies the umask on top of the run directory's default
+        // ACL, and with the usual 022 the ACL mask drops `w`, so the daemon
+        // could not connect to the QMP or VNC sockets. The program and its
+        // arguments are positional parameters, never parsed by the shell.
+        // Each step execs the next, so the pid stays QEMU's.
+        let setpriv = ["/usr/bin/setpriv", "/bin/setpriv"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file())
+            .context("setpriv not found (install util-linux)")?;
+        let mut cmd = std::process::Command::new(setpriv);
+        cmd.arg(format!("--reuid={}", plan.uid))
+            .arg(format!("--regid={}", plan.uid));
+        if plan.groups.is_empty() {
+            cmd.arg("--clear-groups");
+        } else {
+            let list: Vec<String> = plan.groups.iter().map(u32::to_string).collect();
+            cmd.arg(format!("--groups={}", list.join(",")));
+        }
+        cmd.args(["--", "/bin/sh", "-c", "umask 007 && exec \"$0\" \"$@\""]);
+        if let Some(profile) = &plan.apparmor {
+            cmd.args(["aa-exec", "-p", profile, "--"]);
+        }
+        cmd.arg(&plan.program);
         cmd.args(&plan.args)
-            .uid(plan.uid)
-            .gid(plan.uid)
             .stdin(std::process::Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log)
@@ -557,6 +704,7 @@ mod tests {
         links: HashMap<PathBuf, PathBuf>,
         swapped: std::collections::HashSet<PathBuf>,
         accounts: Vec<u32>,
+        groups: HashMap<String, u32>,
         procs: HashMap<u32, (u32, String)>,
         apparmor: bool,
         loaded: Mutex<Vec<String>>,
@@ -572,9 +720,13 @@ mod tests {
                 Meta {
                     uid,
                     kind: Kind::Dir,
-                    writable_by_others: false,
+                    mode: 0o755,
                 },
             );
+            self
+        }
+        fn with_mode(mut self, p: &str, uid: u32, kind: Kind, mode: u32) -> Self {
+            self.metas.insert(p.into(), Meta { uid, kind, mode });
             self
         }
         fn file(mut self, p: &str, uid: u32, others: bool) -> Self {
@@ -583,7 +735,7 @@ mod tests {
                 Meta {
                     uid,
                     kind: Kind::File,
-                    writable_by_others: others,
+                    mode: if others { 0o666 } else { 0o600 },
                 },
             );
             self
@@ -596,6 +748,9 @@ mod tests {
         }
         fn account_exists(&self, uid: u32) -> bool {
             self.accounts.contains(&uid)
+        }
+        fn group_gid(&self, name: &str) -> Option<u32> {
+            self.groups.get(name).copied()
         }
         fn meta(&self, p: &Path) -> Result<Meta> {
             self.metas.get(p).copied().context("missing")
@@ -651,6 +806,7 @@ mod tests {
     fn world() -> Fake {
         Fake::default()
             .dir("/var", 0)
+            .dir("/var/lib", 0)
             .dir("/var/lib/qemu-ui", DAEMON)
             .dir("/var/lib/qemu-ui/vms", DAEMON)
             .dir("/var/lib/qemu-ui/vms/v1", DAEMON)
@@ -668,6 +824,10 @@ mod tests {
             .file("/usr/bin/qemu-system-x86_64", 0, false)
             .file("/usr/bin/qemu-system-evil", 0, true)
             .file("/home/d/qemu-system-x86_64", DAEMON, false)
+            .dir("/srv", 0)
+            .with_mode("/srv/shared.iso", 0, Kind::File, 0o644)
+            .with_mode("/locked", 0, Kind::Dir, 0o700)
+            .file("/locked/x.img", DAEMON, false)
     }
 
     fn policy() -> IsolationPolicy {
@@ -740,7 +900,7 @@ mod tests {
             "{acl}"
         );
         assert!(
-            acl.contains("-d -m u:300001:rwx,u:990:rwx /run/qemu-ui/v1"),
+            acl.contains("-d -m u:300001:rwx,u:990:rwx,o::--- /run/qemu-ui/v1"),
             "{acl}"
         );
         assert!(
@@ -784,6 +944,18 @@ mod tests {
                 "absolute",
             ),
             (policy(), ok, grants(&[("/pool", true)]), "regular file"),
+            (
+                policy(),
+                ok,
+                grants(&[("/srv/shared.iso", true)]),
+                "not owned by the daemon user",
+            ),
+            (
+                policy(),
+                ok,
+                grants(&[("/locked/x.img", false)]),
+                "cannot reach '/locked/x.img'",
+            ),
         ];
         for (p, program, g, why) in cases {
             let e = spawn(&u, &p, program, &g).unwrap_err();
@@ -827,6 +999,75 @@ mod tests {
             f.acl.lock().unwrap().is_empty(),
             "nothing granted for refused requests"
         );
+        let _ = std::fs::remove_file(state);
+    }
+
+    #[test]
+    fn another_users_file_is_used_as_is_when_others_may_read_it() {
+        let (f, u, state) = users(world());
+        let g = grants(&[("/srv/shared.iso", false), ("/pool/a.qcow2", true)]);
+        spawn(&u, &policy(), "/usr/bin/qemu-system-x86_64", &g).unwrap();
+        let acl = f.acl.lock().unwrap().join("\n");
+        assert!(!acl.contains("/srv"), "never changed: {acl}");
+        assert!(acl.contains("-m u:300000:rw /pool/a.qcow2"), "{acl}");
+        // Release skips it too, and keeps going past files that are gone.
+        f.acl.lock().unwrap().clear();
+        let g = grants(&[
+            ("/srv/shared.iso", false),
+            ("/pool/gone.qcow2", true),
+            ("/pool/a.qcow2", true),
+        ]);
+        u.release(&policy(), Some(DAEMON), "v1", &g).unwrap();
+        assert_eq!(*f.acl.lock().unwrap(), ["-x u:300000 /pool/a.qcow2"]);
+        let _ = std::fs::remove_file(state);
+    }
+
+    #[test]
+    fn qemu_keeps_kvm_or_the_configured_groups() {
+        let mut fake = world();
+        fake.groups = [("kvm".to_string(), 36), ("root".to_string(), 0)].into();
+        let (f, u, state) = users(fake);
+        let qemu = "/usr/bin/qemu-system-x86_64";
+        spawn(&u, &policy(), qemu, &[]).unwrap();
+        let none = IsolationPolicy {
+            vm_groups: Some(vec![]),
+            ..policy()
+        };
+        spawn(&u, &none, qemu, &[]).unwrap();
+        let groups: Vec<Vec<u32>> = f
+            .spawned
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| p.groups.clone())
+            .collect();
+        assert_eq!(groups, [vec![36], vec![]]);
+        for (names, why) in [
+            (vec!["nope"], "no group 'nope'"),
+            (vec!["root"], "root group"),
+        ] {
+            let p = IsolationPolicy {
+                vm_groups: Some(names.into_iter().map(String::from).collect()),
+                ..policy()
+            };
+            let e = spawn(&u, &p, qemu, &[]).unwrap_err();
+            assert!(format!("{e:#}").contains(why), "{e:#}");
+        }
+        let _ = std::fs::remove_file(state);
+    }
+
+    #[test]
+    fn files_the_vm_user_created_need_no_grant() {
+        // A log QEMU created in the VM's directory on an earlier run.
+        let fake = world().file("/var/lib/qemu-ui/vms/v1/serial.log", 300_000, false);
+        let (f, u, state) = users(fake);
+        let g = grants(&[("/var/lib/qemu-ui/vms/v1/serial.log", true)]);
+        let e = spawn(&u, &policy(), "/usr/bin/qemu-system-x86_64", &g).unwrap_err();
+        assert!(format!("{e:#}").contains("not owned"), "no uid yet: {e:#}");
+        spawn(&u, &policy(), "/usr/bin/qemu-system-x86_64", &[]).unwrap();
+        spawn(&u, &policy(), "/usr/bin/qemu-system-x86_64", &g).unwrap();
+        let acl = f.acl.lock().unwrap().join("\n");
+        assert!(!acl.contains("serial.log"), "{acl}");
         let _ = std::fs::remove_file(state);
     }
 

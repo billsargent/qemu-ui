@@ -241,6 +241,11 @@ pub struct IsolationPolicy {
     /// Size of the range (default 1000).
     #[serde(default)]
     pub vm_uid_count: Option<u32>,
+    /// Supplementary groups QEMU keeps as the VM's user, by name. Default:
+    /// `kvm` when the host has that group (`/dev/kvm` is often `0660
+    /// root:kvm`); `[]` for none. Each named group must exist.
+    #[serde(default)]
+    pub vm_groups: Option<Vec<String>>,
     /// AppArmor profile to confine QEMU with (e.g. `qemu-ui-vm`), loaded
     /// from `apparmor_profile_file` when it is not loaded yet. Off when
     /// absent.
@@ -310,6 +315,79 @@ pub fn allocate_vm_uid(
 /// VM ids the helper accepts in cgroup names: what the daemon generates.
 pub fn valid_vm_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Host files that expert passthrough options make QEMU open, as grants for
+/// a per-VM user: `-drive file=`, `-blockdev …filename=`, `-cdrom`, `-hda`,
+/// `-kernel` and the like. Only absolute paths count (not `nbd:`, `json:`
+/// or other protocols); writable unless the option makes them read-only.
+/// The daemon canonicalizes them and the helper checks each one again.
+pub fn passthrough_files(tokens: &[String]) -> Vec<FileGrant> {
+    use crate::import_argv::parse_opts;
+    let mut out: Vec<FileGrant> = Vec::new();
+    let mut add = |path: &str, writable: bool| {
+        if !path.starts_with('/') {
+            return;
+        }
+        match out.iter_mut().find(|g| g.path == path) {
+            Some(g) => g.writable |= writable,
+            None => out.push(FileGrant {
+                path: path.into(),
+                writable,
+            }),
+        }
+    };
+    let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1" | "");
+    let mut it = tokens.iter();
+    while let Some(tok) = it.next() {
+        if !tok.starts_with('-') {
+            continue;
+        }
+        // `-opt value`, or `-opt=value` / `--opt=value`.
+        let (opt, inline) = match tok.split_once('=') {
+            Some((o, v)) => (o, Some(v.to_string())),
+            None => (tok.as_str(), None),
+        };
+        let name = opt.trim_start_matches('-');
+        let mut value = || inline.clone().or_else(|| it.next().cloned());
+        match name {
+            "cdrom" | "kernel" | "initrd" | "dtb" | "bios" => {
+                if let Some(v) = value() {
+                    add(&v, false);
+                }
+            }
+            "hda" | "hdb" | "hdc" | "hdd" | "fda" | "fdb" | "mtdblock" | "sd" | "pflash" => {
+                if let Some(v) = value() {
+                    add(&v, true);
+                }
+            }
+            "drive" | "blockdev" | "device" | "fw_cfg" => {
+                let Some(v) = value() else { continue };
+                let implied = (name == "device").then_some("driver");
+                let kv = parse_opts(&v, implied);
+                let get = |k: &str| kv.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+                let readonly = name == "device"
+                    || name == "fw_cfg"
+                    || get("media") == Some("cdrom")
+                    || kv.iter().any(|(k, v)| {
+                        (k == "readonly" || k == "read-only" || k.ends_with(".read-only")) && on(v)
+                    });
+                for (k, v) in &kv {
+                    let file_key = match name {
+                        "drive" => k == "file" || k.ends_with(".filename"),
+                        "blockdev" => k == "filename" || k.ends_with(".filename"),
+                        // `-device loader,file=` and `-fw_cfg name=…,file=`.
+                        _ => k == "file",
+                    };
+                    if file_key {
+                        add(v, !readonly);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// `[network]` in helper.toml (M3-05).
@@ -558,6 +636,71 @@ pub fn parse_lsblk(json: &str, by_id: &[(String, String)]) -> Result<Vec<HostDis
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passthrough_files_finds_host_paths() {
+        let toks: Vec<String> = [
+            "-drive",
+            "file=/srv/a.qcow2,if=virtio",
+            "-drive",
+            "file=/srv/b.raw,readonly=on",
+            "-drive",
+            "file=/srv/c.iso,media=cdrom",
+            "-drive",
+            "file=nbd:localhost:1234",
+            "-blockdev",
+            r#"{"driver":"qcow2","node-name":"x","file":{"driver":"file","filename":"/srv/d.qcow2"}}"#,
+            "-blockdev",
+            "driver=file,node-name=y,filename=/srv/e.img,read-only=on",
+            "-cdrom",
+            "/srv/f.iso",
+            "-hdb",
+            "/srv/g.img",
+            "-kernel",
+            "/boot/vmlinuz",
+            "-device",
+            "loader,file=/srv/h.bin",
+            "-device",
+            "virtio-rng-pci",
+            "-cdrom=/srv/i.iso",
+            "-snapshot",
+            "-drive",
+            "file=relative.img",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let got: Vec<(String, bool)> = passthrough_files(&toks)
+            .into_iter()
+            .map(|g| (g.path, g.writable))
+            .collect();
+        let want = [
+            ("/srv/a.qcow2", true),
+            ("/srv/b.raw", false),
+            ("/srv/c.iso", false),
+            ("/srv/d.qcow2", true),
+            ("/srv/e.img", false),
+            ("/srv/f.iso", false),
+            ("/srv/g.img", true),
+            ("/boot/vmlinuz", false),
+            ("/srv/h.bin", false),
+            ("/srv/i.iso", false),
+        ];
+        let want: Vec<(String, bool)> = want.iter().map(|(p, w)| (p.to_string(), *w)).collect();
+        assert_eq!(got, want);
+        // The same file named twice is writable if either use writes.
+        let twice: Vec<String> = ["-cdrom", "/x", "-hda", "/x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            passthrough_files(&twice),
+            vec![FileGrant {
+                path: "/x".into(),
+                writable: true
+            }]
+        );
+    }
 
     #[test]
     fn vm_uids_are_stable_unique_and_skip_accounts() {
